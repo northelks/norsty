@@ -1,0 +1,26 @@
+name: Bug
+description: Something does not work as it should
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what you expected
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: How to make it happen
+      description: The command or the steps in the app, the program (`.nrs`) if one is involved. No keys, no downloaded data.
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: "`norsty --version`, and the Terminal's version from About"
+  - type: checkboxes
+    id: orders
+    attributes:
+      label: Orders
+      options:
+        - label: This touches orders, limits, the kill switch or keys (then please report it privately: Security → Report a vulnerability)

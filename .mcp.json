@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "norsty": {
+      "command": "target/release/norsty",
+      "args": ["mcp"]
+    }
+  }
+}

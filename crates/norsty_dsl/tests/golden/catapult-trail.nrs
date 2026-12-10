@@ -1,0 +1,19 @@
+; A token pattern and a trailing stop: a long after a deep O column and a strong X, its
+; stop raised under each new X column's base.
+(strategy "catapult-trail"
+  (version 2)
+  (chart (box-points 0.5) (reversal 3) (method high-low))
+  (entry long
+    (on-column X)
+    (when
+      (and
+        (match (seq (O 4..8) (X 5..) (O 1..3) (X 1..)))
+        (>= (len (col X -2)) (boxes 5))
+        (not (below-trend-line)))))
+  (exit
+    (on-column O)
+    (when (< (close) (- (low (col X -1)) (boxes 2)))))
+  (stop
+    (initial (- (low (col O -1)) (boxes 1)))
+    (trail (on-column X) (- (low (col X -1)) (boxes 1))))
+  (risk (max-risk-pct 1.0) (max-positions 1)))

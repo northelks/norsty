@@ -1,0 +1,133 @@
+[workspace]
+resolver = "3"
+members = ["crates/*", "strategies"]
+exclude = ["fuzz", "terminal"]
+
+[workspace.package]
+version = "0.1.0-mvp.307"
+edition = "2024"
+license = "Apache-2.0"
+repository = "https://github.com/northelks/norsty"
+publish = false
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(kani)"] }
+missing_debug_implementations = "warn"
+
+# Deny the traps, leave style alone,
+# so clippy stays cheap enough to run in the dev loop (`tools/clippy.sh`).
+[workspace.lints.clippy]
+all = { level = "warn", priority = -2 }
+style = { level = "allow", priority = -1 }
+dbg_macro = "deny"
+todo = "deny"
+redundant_clone = "deny"
+declare_interior_mutable_const = "deny"
+disallowed_methods = "deny"
+print_stdout = "allow"
+# Tedious to fix and rarely a bug, the same choices as Zed.
+type_complexity = "allow"
+too_many_arguments = "allow"
+large_enum_variant = "allow"
+result_large_err = "allow"
+nonminimal_bool = "allow"
+# `!(a >= b)` is how NaN-safe checks are written here; Reverse keys read worse than sort_by.
+neg_cmp_op_on_partial_ord = "allow"
+unnecessary_sort_by = "allow"
+# Pedantic lints that make the compiler catch
+# broken assumptions, e.g. a new enum variant hidden behind a `_` arm.
+cast_lossless = "warn"
+doc_link_with_quotes = "warn"
+enum_glob_use = "warn"
+explicit_into_iter_loop = "warn"
+filter_map_next = "warn"
+flat_map_option = "warn"
+implicit_clone = "warn"
+inconsistent_struct_constructor = "warn"
+inefficient_to_string = "warn"
+manual_is_variant_and = "warn"
+manual_let_else = "warn"
+needless_continue = "warn"
+needless_raw_string_hashes = "warn"
+ptr_as_ptr = "warn"
+ref_option_ref = "warn"
+uninlined_format_args = "warn"
+unnecessary_wraps = "warn"
+unused_self = "warn"
+used_underscore_binding = "warn"
+match_wildcard_for_single_variants = "warn"
+needless_pass_by_ref_mut = "warn"
+unused_async = "warn"
+wildcard_enum_match_arm = "warn"
+
+[workspace.dependencies]
+anyhow = "1.0.104"
+axum = { version = "0.8.9", features = ["ws"] }
+clap = { version = "4.6.9", features = ["derive", "env"] }
+dotenvy = "0.15.7"
+futures = "0.3.34"
+jiff = { version = "1.0.2", features = ["serde"] }
+keyring = { version = "3.6.3", features = ["apple-native"] }
+reqwest = { version = "0.13.5", default-features = false, features = ["json", "rustls-no-provider", "stream", "query", "form"] }
+# TLS on ring only (D2): no aws-lc and no cmake; every client installs the ring provider
+# first (`norsty_core::tls`).
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
+secrecy = { version = "0.10.3", features = ["serde"] }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = { version = "1.0.157", features = ["float_roundtrip"] }
+thiserror = "2.0.21"
+rust_decimal = { version = "1.43.0", features = ["serde-with-str", "maths"] }
+proptest = "1.12.0"
+tempfile = "3.27.0"
+blake3 = "1.8.7"
+memmap2 = "0.9.12"
+arrow = { version = "60.2", default-features = false, features = ["ipc"] }
+parquet = { version = "60.2", default-features = false, features = ["arrow", "zstd", "snap"] }
+parking_lot = "0.12"
+# 1.12: mistral.rs (norsty_local) pins serde-saphyr, which takes regex below 1.13.
+regex = "1.12"
+sha2 = "0.10"
+trybuild = "1.0.125"
+rayon = "1.11"
+rand = "0.9"
+rand_chacha = "0.9"
+rusqlite = { version = "0.41", features = ["bundled"] }
+divan = "0.1"
+toml = "1.2"
+# The agent debugger's TUI (`norsty debug`, plan 12.27), crossterm under it.
+tokio = { version = "1.54.1", features = ["full"] }
+tracing = "0.1.44"
+
+norsty_core = { path = "crates/norsty_core" }
+norsty_data = { path = "crates/norsty_data" }
+norsty_dsl = { path = "crates/norsty_dsl" }
+norsty_programs = { path = "crates/norsty_programs" }
+norsty_pnf = { path = "crates/norsty_pnf" }
+norsty_strategy = { path = "crates/norsty_strategy" }
+norsty_backtest = { path = "crates/norsty_backtest" }
+norsty_strategies = { path = "strategies" }
+norsty_charts = { path = "crates/norsty_charts" }
+norsty_emu = { path = "crates/norsty_emu" }
+norsty_alpaca = { path = "crates/norsty_alpaca" }
+norsty_orders = { path = "crates/norsty_orders" }
+norsty_lfn = { path = "crates/norsty_lfn" }
+norsty_agents = { path = "crates/norsty_agents" }
+norsty_runtime = { path = "crates/norsty_runtime" }
+norsty_local = { path = "crates/norsty_local" }
+norsty_sim = { path = "crates/norsty_sim" }
+norsty_search = { path = "crates/norsty_search" }
+norsty_ingest = { path = "crates/norsty_ingest" }
+
+[profile.dev]
+# Line tables only: backtraces keep file and line, the target stays small (full debug
+# info of every dependency took 67 GB).
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+opt-level = 2
+debug = false
+
+[profile.release]
+lto = "thin"
+codegen-units = 4

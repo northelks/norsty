@@ -1,0 +1,55 @@
+# Norsty Terminal in Rust on GPUI. Its own workspace:
+# GPUI is large and stays out of the platform's build.
+[workspace]
+resolver = "3"
+members = ["kit", "motion", "charts", "data", "mac", "app", "xtask"]
+
+[workspace.package]
+version = "0.1.0-mvp.307"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+# The same clippy lints as the root workspace: deny the
+# traps, leave style alone. No rust lints here: the mac crate needs unsafe for AppKit.
+[workspace.lints.clippy]
+all = { level = "warn", priority = -2 }
+style = { level = "allow", priority = -1 }
+dbg_macro = "deny"
+todo = "deny"
+redundant_clone = "deny"
+declare_interior_mutable_const = "deny"
+disallowed_methods = "deny"
+print_stdout = "allow"
+type_complexity = "allow"
+too_many_arguments = "allow"
+large_enum_variant = "allow"
+result_large_err = "allow"
+nonminimal_bool = "allow"
+neg_cmp_op_on_partial_ord = "allow"
+unnecessary_sort_by = "allow"
+
+[workspace.dependencies]
+# GPUI from Zed main (crates.io 0.2.2 is far behind), pinned to one rev; bump
+# both lines together. gpui_platform picks the macOS backend; runtime_shaders:
+# Metal shaders compile at start, no Xcode Metal Toolchain needed.
+gpui = { git = "https://github.com/zed-industries/zed", rev = "ed8dc1b6ca115f3ce70117ebb448dfb61ea030bf" }
+gpui_platform = { git = "https://github.com/zed-industries/zed", rev = "ed8dc1b6ca115f3ce70117ebb448dfb61ea030bf", features = ["runtime_shaders", "font-kit"] }
+norsty_pnf = { path = "../crates/norsty_pnf" }
+norsty_charts = { path = "../crates/norsty_charts" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+nt_kit = { path = "kit" }
+nt_motion = { path = "motion" }
+nt_charts = { path = "charts" }
+nt_data = { path = "data" }
+nt_mac = { path = "mac" }
+
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 3
+
+[profile.release]
+debug = "line-tables-only"

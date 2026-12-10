@@ -1,0 +1,13 @@
+[package]
+name = "nt_motion"
+description = "NorstyLab's motion: tweens, curves, the motion setting"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+gpui.workspace = true
+
+[lints]
+workspace = true

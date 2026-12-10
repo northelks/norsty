@@ -1,0 +1,7 @@
+# Methods with a better replacement in this codebase.
+# Each entry says why and what to use instead.
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+disallowed-methods = [
+    { path = "serde_json::from_reader", reason = "Parsing from a reader is much slower than reading into a buffer first (serde-rs/json#160)", replacement = "serde_json::from_slice" },
+]

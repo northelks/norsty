@@ -1,0 +1,29 @@
+[package]
+name = "norsty_fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+norsty_pnf = { path = "../crates/norsty_pnf" }
+norsty_dsl = { path = "../crates/norsty_dsl" }
+
+[workspace]
+
+[[bin]]
+name = "pnf"
+path = "fuzz_targets/pnf.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "dsl"
+path = "fuzz_targets/dsl.rs"
+test = false
+doc = false
+bench = false

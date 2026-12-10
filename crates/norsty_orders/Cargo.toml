@@ -1,0 +1,31 @@
+[package]
+name = "norsty_orders"
+description = "The order path: hard limits, the halt, the typed confirmation, idempotent client ids, reconciliation, stops at the broker, the clock check"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+# Opening positions on a live account (plan 7.0). Only the mocked-API tests enable it.
+live = []
+
+[dependencies]
+norsty_core.workspace = true
+parking_lot.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+toml.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true
+
+# Kani proofs (K10) live under cfg(kani).
+[package.metadata.kani]
+flags = { default-unwind = "1" }

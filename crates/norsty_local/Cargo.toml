@@ -1,0 +1,22 @@
+[package]
+name = "norsty_local"
+description = "Local models for LLM functions: mistral.rs on Metal with decoding constrained by the output's JSON Schema"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+# mistral.rs is a large build (candle, Metal kernels), so it is opt in: `norsty` built with
+# `--features local` runs the Local class on the Mac; without it the class says so.
+mistralrs = ["dep:mistralrs"]
+
+[dependencies]
+mistralrs = { version = "0.8.1", features = ["metal"], optional = true }
+norsty_lfn.workspace = true
+serde.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+
+[lints]
+workspace = true

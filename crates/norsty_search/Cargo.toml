@@ -1,0 +1,39 @@
+[package]
+name = "norsty_search"
+description = "Local search: BM25 and vectors on Qdrant Edge, hybrid ranking for News, Company and the journal"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+# Qdrant Edge in process, the only vector backend since QE16 (about a hundred pure Rust
+# crates and two minutes on a clean release build, measured 2026-11-28).
+qdrant-edge = "0.9.0"
+blake3.workspace = true
+norsty_core.workspace = true
+norsty_data.workspace = true
+half = "2.7"
+regex.workspace = true
+rusqlite.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+unicode-normalization = "0.1.26"
+
+[dev-dependencies]
+jiff.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true
+
+# ONNX Runtime: linked in on macOS; on Linux loaded at run time from libonnxruntime.so
+# (ORT_DYLIB_PATH), since its prebuilt static library wants GNU libstdc++ and the zig
+# cross-linker brings libc++ (`cargo zigbuild --target aarch64-unknown-linux-gnu.2.28`).
+[target.'cfg(not(target_os = "linux"))'.dependencies]
+fastembed = { version = "7.7.1", default-features = false, features = ["ort-download-binaries-rustls-tls", "hf-hub-rustls-tls"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+fastembed = { version = "7.7.1", default-features = false, features = ["ort-load-dynamic", "hf-hub-rustls-tls"] }

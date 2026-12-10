@@ -1,0 +1,28 @@
+[package]
+name = "norsty_ingest"
+description = "The data download: stock bars and news from the user's Alpaca login into the local store (resumable, paced, under the tray's control), FRED/ALFRED series with vintages"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+jiff.workspace = true
+norsty_core.workspace = true
+norsty_data.workspace = true
+norsty_search.workspace = true
+parking_lot.workspace = true
+regex.workspace = true
+rusqlite.workspace = true
+reqwest.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+axum.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true

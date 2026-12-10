@@ -1,0 +1,13 @@
+; Long on a basic buy above the main 45° support line, flat on the first basic sell or at
+; the stop a box under the last O column.
+(strategy "pnf-trend"
+  (version 1)
+  (chart (box-pct 1.0) (reversal 3) (method close))
+  (entry long
+    (on-signal buy (pattern double triple multiple))
+    (when (above-trend-line)))
+  (exit
+    (on-signal sell (pattern double triple multiple)))
+  (stop
+    (initial (- (low (col O -1)) (boxes 1))))
+  (risk (max-risk-pct 0.5) (max-positions 3)))

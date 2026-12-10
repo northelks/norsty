@@ -1,0 +1,9 @@
+Norsty
+Copyright 2026 Ihar Petushkou
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+It ships no market data. Prices, news and filings are downloaded by each user with their own
+accounts (Alpaca, SEC EDGAR, FRED) and stay on their machine.
+
+Third-party software is used under its own licences; `cargo deny check licenses` lists them.

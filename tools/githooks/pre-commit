@@ -1,0 +1,60 @@
+#!/bin/sh
+# Bump the version in every commit: the N of 0.1.0-mvp.N during the MVP (plan 2.14), else the patch (x.y.z+1). The version lives in [workspace.package]
+# of the root Cargo.toml (`norsty --version`); the Terminal (`terminal/`, its own
+# workspace) gets the same version at the end. Only the version lines change (Cargo.toml, and the workspace
+# crates in Cargo.lock: packages without a `source`, at the old version), in the index and
+# the working tree, so other unstaged edits of these files stay unstaged. A version already
+# raised by hand (index differs from HEAD) is kept.
+#
+# Only on the branch main: parallel branches in worktrees (`.worktrees/<step>`) commit without
+# a bump and reach main as one squash commit, which gets the bump here, so they never fight
+# over the version lines of Cargo.toml and Cargo.lock.
+set -e
+branch=$(git symbolic-ref --short -q HEAD || true)
+[ "$branch" = main ] || exit 0
+rs_ver() { awk '/^\[workspace\.package\]/{w=1;next} /^\[/{w=0} w&&/^version = /{gsub(/"/,"",$3);print $3;exit}'; }
+rs_toml() { awk -v nv="$1" '/^\[workspace\.package\]/{w=1;print;next} /^\[/{w=0} w&&/^version = /{print "version = \"" nv "\"";next} {print}'; }
+rs_lock() {
+    awk -v ov="$1" -v nv="$2" '
+    function flush(){ for(i=1;i<=k;i++){ l=b[i]; if(!s && l=="version = \"" ov "\"") l="version = \"" nv "\""; print l } k=0; s=0 }
+    /^\[\[package\]\]/{flush()} {b[++k]=$0} /^source = /{s=1} END{flush()}'
+}
+git cat-file -e ":Cargo.toml" 2>/dev/null || exit 0
+cur=$(git show ":Cargo.toml" | rs_ver)
+head=$(git show "HEAD:Cargo.toml" 2>/dev/null | rs_ver || true)
+[ -n "$head" ] || head=$cur
+if [ "$cur" = "$head" ]; then
+    case "$head" in
+    *-mvp.*)
+        # The MVP (plan 2.14): 0.1.0-mvp.N, N rises per commit until the user ends the MVP.
+        n=${head##*-mvp.}; new="${head%-mvp.*}-mvp.$((n + 1))" ;;
+    *)
+        major=${head%%.*}; rest=${head#*.}; minor=${rest%%.*}; patch=${rest#*.}
+        new="$major.$minor.$((patch + 1))" ;;
+    esac
+else
+    new=$cur
+fi
+
+# Set the version of one workspace (its Cargo.toml and Cargo.lock), index and working tree.
+sync() {
+    toml=$1; lock=$2
+    git cat-file -e ":$toml" 2>/dev/null || return 0
+    old_i=$(git show ":$toml" | rs_ver)
+    if [ -n "$old_i" ] && [ "$old_i" != "$new" ]; then
+        b=$(git show ":$toml" | rs_toml "$new" | git hash-object -w --stdin)
+        git update-index --cacheinfo "100644,$b,$toml"
+        if git cat-file -e ":$lock" 2>/dev/null; then
+            b=$(git show ":$lock" | rs_lock "$old_i" "$new" | git hash-object -w --stdin)
+            git update-index --cacheinfo "100644,$b,$lock"
+        fi
+    fi
+    old_w=$(rs_ver < "$toml")
+    if [ -n "$old_w" ] && [ "$old_w" != "$new" ]; then
+        rs_toml "$new" < "$toml" > "$toml.hook" && mv "$toml.hook" "$toml"
+        [ -f "$lock" ] && rs_lock "$old_w" "$new" < "$lock" > "$lock.hook" && mv "$lock.hook" "$lock"
+    fi
+    return 0
+}
+sync Cargo.toml Cargo.lock
+sync terminal/Cargo.toml terminal/Cargo.lock

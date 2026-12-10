@@ -1,0 +1,30 @@
+# Build output
+/target
+**/*.pending-snap
+**/*.snap.new
+
+# Local only: the store, the books, reference material, study notes, the working plan
+/data
+/_books
+/_etc
+/_plan
+/tutor
+
+# Secrets and per-user settings
+.env
+.env.*
+!.env.example
+/CLAUDE.md
+/.claude/settings.local.json
+
+# The app's state when run from the repository
+/.norsty
+
+# Editors and the OS
+.DS_Store
+.idea/
+*.iml
+/.nvim.lua
+
+# Plain git worktrees of this repo, if any
+/.worktrees/

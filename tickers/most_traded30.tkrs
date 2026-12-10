@@ -1,0 +1,3 @@
+# The 30 most traded stocks, month by month: each month the top 30 by median dollar
+# volume over the three months before it. Strategies enter only while a stock is in.
+top 30 by dollar volume
