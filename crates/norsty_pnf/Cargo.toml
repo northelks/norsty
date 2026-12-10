@@ -1,0 +1,18 @@
+[package]
+name = "norsty_pnf"
+description = "Point & Figure charts after du Plessis' Definitive Guide, chapter by chapter"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

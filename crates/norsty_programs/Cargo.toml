@@ -1,0 +1,32 @@
+[package]
+name = "norsty_programs"
+description = "The store of agents' DSL programs (every version with its author, thesis and lineage) and the gates a program passes on its way to paper"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+jiff.workspace = true
+norsty_backtest.workspace = true
+norsty_core.workspace = true
+norsty_dsl.workspace = true
+norsty_emu.workspace = true
+norsty_orders.workspace = true
+norsty_pnf.workspace = true
+norsty_sim.workspace = true
+norsty_strategy.workspace = true
+parking_lot.workspace = true
+rusqlite.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tempfile.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+norsty_alpaca.workspace = true
+tokio = { workspace = true, features = ["test-util"] }
+
+[lints]
+workspace = true

@@ -1,0 +1,23 @@
+[package]
+name = "norsty_emu"
+description = "The emulator ledger as an event log (SQLite): orders, fills, stops, fees, dividends and splits as events; the book is a fold"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+jiff.workspace = true
+norsty_core.workspace = true
+rusqlite.workspace = true
+rust_decimal.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true

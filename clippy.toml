@@ -1,0 +1,9 @@
+# Methods with a better replacement in this codebase (the idea comes from Zed's clippy.toml).
+# Each entry says why and what to use instead.
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+disallowed-methods = [
+    { path = "std::time::SystemTime::now", reason = "Time comes from a clock (plan R1): norsty_core::clock::SystemClock for the wall, the runtime's RunClock for agents; where wall time is the point, say so with #[expect]" },
+    { path = "jiff::Timestamp::now", reason = "Time comes from a clock (plan R1): norsty_core::clock::SystemClock for the wall, the runtime's RunClock for agents; where wall time is the point, say so with #[expect]" },
+    { path = "serde_json::from_reader", reason = "Parsing from a reader is much slower than reading into a buffer first (serde-rs/json#160)", replacement = "serde_json::from_slice" },
+]

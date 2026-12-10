@@ -1,0 +1,18 @@
+[package]
+name = "nt_charts"
+description = "NorstyLab's chart engine on GPUI canvas: P&F from norsty_pnf, candles, studies, and the GPUI renderer of the norsty_charts core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+gpui.workspace = true
+norsty_pnf.workspace = true
+norsty_charts.workspace = true
+nt_kit.workspace = true
+nt_data.workspace = true
+nt_motion.workspace = true
+
+[lints]
+workspace = true

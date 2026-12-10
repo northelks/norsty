@@ -1,0 +1,19 @@
+[package]
+name = "norsty_strategies"
+description = "The strategies: DSL programs, one file each, registered in lib.rs with their scenarios"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+norsty_dsl.workspace = true
+norsty_sim.workspace = true
+norsty_strategy.workspace = true
+
+[dev-dependencies]
+norsty_pnf.workspace = true
+proptest.workspace = true
+
+[lints]
+workspace = true

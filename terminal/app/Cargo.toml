@@ -1,0 +1,28 @@
+[package]
+name = "norsty-terminal"
+description = "Norsty Terminal in Rust on GPUI"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "norsty-terminal"
+path = "src/main.rs"
+
+[dependencies]
+gpui.workspace = true
+gpui_platform.workspace = true
+norsty_pnf.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+nt_kit.workspace = true
+nt_motion.workspace = true
+nt_charts.workspace = true
+nt_data.workspace = true
+nt_mac.workspace = true
+# The events database (plan 11.9).
+# S2.1: a server's token in the macOS Keychain.
+
+[lints]
+workspace = true

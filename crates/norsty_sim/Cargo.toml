@@ -1,0 +1,29 @@
+[package]
+name = "norsty_sim"
+description = "Deterministic simulation, Lab's engine: seeded worlds (synthetic markets from tokens and n-grams, faults, a virtual clock, seeded models), scenarios, properties, knockouts and perturbations"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+norsty_core.workspace = true
+norsty_lfn.workspace = true
+norsty_pnf.workspace = true
+norsty_runtime.workspace = true
+norsty_strategy.workspace = true
+parking_lot.workspace = true
+rand.workspace = true
+rand_chacha.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+# The paused clock of a simulation (`start_paused`) is behind `test-util`.
+tokio = { workspace = true, features = ["test-util"] }
+
+[dev-dependencies]
+proptest.workspace = true
+schemars = "1"
+
+[lints]
+workspace = true

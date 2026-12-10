@@ -1,0 +1,60 @@
+// The strategy DSL of Norsty Terminal, v0 (plan R2). This one file is the grammar: the
+// docs, the writing agent's prompt and constrained decoding on a local model all come from
+// it. The checker (src/check.rs) adds what a grammar cannot say: ranges of numbers and the
+// risk rules. Forms come in this order; a comment runs from ";" to the end of the line.
+
+start: strategy
+
+strategy: "(" "strategy" NAME version chart entry exit* stop risk ")"
+version: "(" "version" INT ")"
+
+chart: "(" "chart" box reversal method ")"
+box: "(" "box-pct" NUMBER ")" | "(" "box-points" NUMBER ")"
+reversal: "(" "reversal" INT ")"
+method: "(" "method" METHOD ")"
+
+entry: "(" "entry" "long" trigger when? ")"
+exit: "(" "exit" trigger when? ")"
+trigger: "(" "on-signal" SIDE patterns ")" | "(" "on-column" KIND ")"
+patterns: "(" "pattern" PATTERN+ ")"
+when: "(" "when" cond ")"
+
+cond: "(" "and" cond cond+ ")"
+    | "(" "or" cond cond+ ")"
+    | "(" "not" cond ")"
+    | "(" CMP price price ")"
+    | "(" CMP boxes boxes ")"
+    | "(" "above-trend-line" ")"
+    | "(" "below-trend-line" ")"
+    | "(" "match" seq ")"
+seq: "(" "seq" colpat+ ")"
+colpat: "(" KIND RANGE ")"
+
+price: "(" "close" ")"
+     | "(" "high" col ")"
+     | "(" "low" col ")"
+     | "(" "+" price boxes ")"
+     | "(" "-" price boxes ")"
+boxes: "(" "boxes" INT ")" | "(" "len" col ")"
+col: "(" "col" KIND BACK ")"
+
+stop: "(" "stop" initial trail? ")"
+initial: "(" "initial" price ")"
+trail: "(" "trail" "(" "on-column" KIND ")" price ")"
+
+risk: "(" "risk" "(" "max-risk-pct" NUMBER ")" "(" "max-positions" INT ")" ")"
+
+NAME: /"[a-z0-9][a-z0-9-]*"/
+METHOD: "close" | "high-low"
+SIDE: "buy" | "sell"
+KIND: "X" | "O"
+PATTERN: "double" | "triple" | "multiple" | "catapult" | "trap" | "broadening"
+       | "reversed" | "pole" | "semi-catapult"
+CMP: ">=" | "<=" | ">" | "<" | "="
+RANGE: /[0-9]+\.\.([0-9]+)?/
+BACK: /-[1-9][0-9]*/
+INT: /[0-9]+/
+NUMBER: /[0-9]+(\.[0-9]+)?/
+
+%ignore /[ \t\r\n]+/
+%ignore /;[^\n]*/

@@ -1,0 +1,33 @@
+[package]
+name = "norsty_backtest"
+description = "An event-driven backtest of P&F strategies with Alpaca's fees, splits as known at each bar, and the book's event study"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+norsty_core.workspace = true
+libm = "0.2"
+norsty_emu.workspace = true
+norsty_orders.workspace = true
+norsty_pnf.workspace = true
+norsty_strategy.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+norsty_alpaca.workspace = true
+tokio.workspace = true
+jiff.workspace = true
+divan.workspace = true
+proptest.workspace = true
+tempfile.workspace = true
+
+[[bench]]
+name = "pnf_speed"
+harness = false
+
+[lints]
+workspace = true

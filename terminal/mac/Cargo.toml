@@ -1,0 +1,18 @@
+[package]
+name = "nt_mac"
+description = "macOS bits GPUI lacks: the menu-bar item, notifications, sounds, window shots"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+objc2 = "0.6"
+objc2-foundation = "0.3"
+objc2-app-kit = "0.3"
+core-graphics = { version = "0.24", features = ["highsierra", "elcapitan"] }
+foreign-types = "0.5"
+objc2-core-graphics = "0.3"
+
+[lints]
+workspace = true
