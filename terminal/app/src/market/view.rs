@@ -88,14 +88,14 @@ impl Market {
         // Also when the width changes while the view is still the home one (the first
         // layouts can be narrower than the settled one).
         let at_home = self.fit_c > 10.0
-            && (self.cv.span - (self.fit_c / HOME_SLOT) as f64).abs() < 0.5
+            && (self.cv.span - f64::from(self.fit_c / HOME_SLOT)).abs() < 0.5
             && self.cv.is_at_end();
         let sized = g.w > 10.0 && (self.fit_c - g.w).abs() > 0.5 && (self.fit_c < 10.0 || at_home);
         if fresh || self.cv.count() == 0 || sized {
             if g.w > 10.0 {
                 self.fit_c = g.w;
             }
-            self.cv.span = (plot_w / HOME_SLOT) as f64;
+            self.cv.span = f64::from(plot_w / HOME_SLOT);
             self.cv.set_count(n, true);
             self.c_auto = true;
             self.selection = None;
@@ -143,7 +143,7 @@ impl Market {
         if cols > 0 {
             let gp = self.geo_p.get();
             let pw = if gp.w > 10.0 { gp.w } else { 600.0 };
-            self.pv.min_span = (pw / 60.0).max(4.0) as f64;
+            self.pv.min_span = f64::from((pw / 60.0).max(4.0));
             self.pv.max_span = (cols as f64 + 20.0).max(self.pv.min_span + 1.0);
             self.pv.right_pad = 2.0;
             // Fit again when the plot is resized while the view follows the latest columns.
@@ -153,7 +153,7 @@ impl Market {
                 if gp.w > 10.0 {
                     self.fit_p = (gp.w, gp.h);
                 }
-                self.pv.span = fit.map_or((pw / HOME_CELL) as f64, |(span, _)| span);
+                self.pv.span = fit.map_or(f64::from(pw / HOME_CELL), |(span, _)| span);
                 self.pv.set_count(cols, true);
                 self.p_auto = true;
                 self.pview_key = pkey;
@@ -234,7 +234,7 @@ impl Market {
         }
         let lo = cols.iter().rev().take((pw / c) as usize).map(|x| x.lo).min().unwrap_or(0);
         let hi = cols.iter().rev().take((pw / c) as usize).map(|x| x.hi).max().unwrap_or(0);
-        ((pw / c) as f64, (lo + hi) as f64 / 2.0)
+        (f64::from(pw / c), (lo + hi) as f64 / 2.0)
     }
 
     /// Where the P&F view's middle should be (`_retarget`): the middle of the columns in
@@ -251,7 +251,7 @@ impl Market {
         let g = self.geo_p.get();
         let ph = if g.h > 10.0 { g.h } else { 400.0 };
         let cell = (if g.w > 10.0 { g.w } else { 600.0 } / self.pv.span.max(1.0) as f32).max(1.0);
-        let rows = (ph / cell) as f64;
+        let rows = f64::from(ph / cell);
         let mid = (lo + hi) / 2.0;
         Some(if hi - lo + 3.0 <= rows || hi - lo <= rows * 0.8 {
             mid
@@ -271,7 +271,7 @@ impl Market {
     pub fn reset_views(&mut self) {
         self.c_auto = true;
         let g = self.geo_c.get();
-        let span = (if g.w > 10.0 { g.w } else { 900.0 } / HOME_SLOT) as f64;
+        let span = f64::from(if g.w > 10.0 { g.w } else { 900.0 } / HOME_SLOT);
         self.cv.left_room = 0.0;
         self.cv.right_room = 0.0;
         self.cv.animate_to(None, Some(span), 0.35);
@@ -699,29 +699,30 @@ impl Market {
                 let (per, acc_dy) = match which {
                     Which::Candles => {
                         let g = self.geo_c.get();
-                        let per = g.bw.max(0.05) as f64;
-                        self.cv.drag_by(ddx as f64 / per);
+                        let per = f64::from(g.bw.max(0.05));
+                        self.cv.drag_by(f64::from(ddx) / per);
                         if !self.c_auto {
-                            let k = ddy as f64 / g.h.max(1.0) as f64 * (self.cy.hi - self.cy.lo);
+                            let k = f64::from(ddy) / f64::from(g.h.max(1.0))
+                                * (self.cy.hi - self.cy.lo);
                             self.cy.target(self.cy.lo + k, self.cy.hi + k, true);
                         }
                         (per, 0.0)
                     }
                     Which::Pnf => {
                         let g = self.geo_p.get();
-                        let per = g.cell.max(0.5) as f64;
-                        self.pv.drag_by(ddx as f64 / per);
+                        let per = f64::from(g.cell.max(0.5));
+                        self.pv.drag_by(f64::from(ddx) / per);
                         let acc = dy + ddy.abs();
                         if acc > 14.0 {
                             self.p_auto = false;
-                            let v = self.py.v + ddy as f64 / per;
+                            let v = self.py.v + f64::from(ddy) / per;
                             self.py.target(v, true);
                         }
                         (per, acc)
                     }
                 };
                 // Velocity in items per second, smoothed over the last moves.
-                let v_now = ddx as f64 / per / dt;
+                let v_now = f64::from(ddx) / per / dt;
                 let vel = vel * 0.6 + v_now * 0.4;
                 if moved {
                     self.picked_col = None;
@@ -740,7 +741,7 @@ impl Market {
                 });
             }
             Gesture::PriceAxis { which, y: y0 } => {
-                let d = (y - y0) as f64;
+                let d = f64::from(y - y0);
                 match which {
                     Which::Candles => {
                         self.c_auto = false;
@@ -757,7 +758,7 @@ impl Market {
                 self.gesture = Some(Gesture::PriceAxis { which, y });
             }
             Gesture::TimeAxis { which, x: x0 } => {
-                let f = (-(x - x0) as f64 * 0.006).exp();
+                let f = (f64::from(-(x - x0)) * 0.006).exp();
                 let v = if which == Which::Candles { &mut self.cv } else { &mut self.pv };
                 let anchor = if v.is_at_end() { 1.0 } else { 0.5 };
                 v.zoom_at(f, anchor);
@@ -913,11 +914,11 @@ impl Market {
             }
         };
         if dy.abs() > dx.abs() {
-            let anchor = ((x - left) / width.max(1.0)).clamp(0.0, 1.0) as f64;
-            v.zoom_at((-dy as f64 * 0.0025).exp(), anchor);
+            let anchor = f64::from(((x - left) / width.max(1.0)).clamp(0.0, 1.0));
+            v.zoom_at((f64::from(-dy) * 0.0025).exp(), anchor);
         } else if per > 0.0 {
             v.drag_start();
-            v.drag_by(dx as f64 / per as f64);
+            v.drag_by(f64::from(dx) / f64::from(per));
             v.drag_end(0.0);
         }
     }

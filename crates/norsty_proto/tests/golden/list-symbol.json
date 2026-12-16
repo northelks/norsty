@@ -1,0 +1,41 @@
+{
+ "sets": [
+  {
+   "kind": "bars",
+   "symbol": "AAPL",
+   "tf": "1m",
+   "months": [
+    "2026-10",
+    "2026-11",
+    "2026-12"
+   ],
+   "bytes": 491247,
+   "rows": 17820
+  },
+  {
+   "kind": "bars",
+   "symbol": "AAPL",
+   "tf": "1d",
+   "months": [
+    "2016-01",
+    "2016-02",
+    "2016-03"
+   ],
+   "bytes": 74763,
+   "rows": 2751,
+   "shared_file": true
+  },
+  {
+   "kind": "company",
+   "symbol": "AAPL",
+   "tf": "",
+   "months": [
+    "submissions"
+   ],
+   "bytes": 10301
+  }
+ ],
+ "bytes": 576311,
+ "root": "data/demo",
+ "symbol": "AAPL"
+}

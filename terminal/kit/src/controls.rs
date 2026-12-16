@@ -112,7 +112,7 @@ impl RenderOnce for Btn {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
         let c = self.color.unwrap_or(match self.tone {
             Tone::Danger => t::alert(),
-            _ => t::acc(),
+            Tone::Normal | Tone::Primary | Tone::Ghost => t::acc(),
         });
         let filled = self.active || self.tone == Tone::Primary;
         let fg = if self.disabled {
@@ -273,7 +273,7 @@ pub fn slider(
         let geo = geo.clone();
         move |x: Pixels| -> f64 {
             let b = geo.get();
-            let u = ((x - b.origin.x) / b.size.width).clamp(0.0, 1.0) as f64;
+            let u = f64::from(((x - b.origin.x) / b.size.width).clamp(0.0, 1.0));
             let raw = lo + u * (hi - lo);
             if step > 0.0 { (raw / step).round() * step } else { raw }
         }

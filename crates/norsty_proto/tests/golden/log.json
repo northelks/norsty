@@ -1,0 +1,72 @@
+{
+ "rows": [
+  {
+   "at": 1796015000,
+   "at_ms": 1796015000000,
+   "run": "1788235200000-0",
+   "pid": 2,
+   "agent": "auditor",
+   "kind": "signalled",
+   "symbol": null,
+   "title": "signal kill",
+   "text": "",
+   "function": null,
+   "model": null,
+   "tokens": null,
+   "usd": null,
+   "ms": null,
+   "error": null
+  },
+  {
+   "at": 1796015000,
+   "at_ms": 1796015000000,
+   "run": "1788235200000-0",
+   "pid": 1,
+   "agent": "researcher",
+   "kind": "signalled",
+   "symbol": null,
+   "title": "signal kill",
+   "text": "",
+   "function": null,
+   "model": null,
+   "tokens": null,
+   "usd": null,
+   "ms": null,
+   "error": null
+  },
+  {
+   "at": 1795385000,
+   "at_ms": 1795385000000,
+   "run": "1788235200000-0",
+   "pid": 1,
+   "agent": "researcher",
+   "kind": "call",
+   "symbol": "META",
+   "title": "read META: up · 85% sure",
+   "text": "The chart shows a bullish 45° support line, indicating a strong upward trend. Recent events include a Double buy and a Triple buy, which are positive signals. Additionally, the last column has a Pole sell, suggesting a potential reversal to the upside.",
+   "function": "read_chart@1",
+   "model": "qwen3-8b-q4km",
+   "tokens": 596,
+   "usd": 0.0,
+   "ms": 12083,
+   "error": null
+  },
+  {
+   "at": 1795384400,
+   "at_ms": 1795384400000,
+   "run": "1788235200000-0",
+   "pid": 2,
+   "agent": "auditor",
+   "kind": "memory",
+   "symbol": "META",
+   "title": "asserted lesson:27",
+   "text": "When a chart shows a reversal signal, such as a pole sell or a double/broadening sell, it is crucial to reassess the trend and confirm the pattern before making any trading decisions.",
+   "function": null,
+   "model": null,
+   "tokens": null,
+   "usd": null,
+   "ms": null,
+   "error": null
+  }
+ ]
+}

@@ -2,6 +2,17 @@
 //! notifications, through the system's own tools so this crate stays free of unsafe code
 //! until the menu-bar item needs AppKit (R7).
 
+// The workspace denies unsafe code; AppKit and CoreGraphics are reached only through it.
+#![expect(
+    unsafe_code,
+    reason = "the menu-bar item and the input taps call AppKit and CoreGraphics"
+)]
+// The root workspace's lints, relaxed where GPUI's own idioms trip them.
+#![expect(
+    missing_debug_implementations,
+    reason = "GPUI views hold entities, tasks and closures that have no Debug"
+)]
+
 use std::process::Command;
 
 /// Capture a screen rectangle (points, top-left origin) to a PNG. Needs the Screen
@@ -79,8 +90,7 @@ pub fn reduce_motion() -> bool {
     Command::new("/usr/bin/defaults")
         .args(["read", "com.apple.universalaccess", "reduceMotion"])
         .output()
-        .ok()
-        .is_some_and(|o| String::from_utf8_lossy(&o.stdout).trim() == "1")
+        .is_ok_and(|o| String::from_utf8_lossy(&o.stdout).trim() == "1")
 }
 
 pub mod input;

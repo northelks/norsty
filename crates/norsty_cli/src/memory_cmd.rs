@@ -3,86 +3,10 @@
 //! recall index on Qdrant Edge (`data/runtime/memory.edge`, BGE-small embeddings, the
 //! hashed-words embedding when the model files are not there).
 
-use std::path::Path;
-
-use norsty_runtime::memory::{AsOf, Memory, Recall, Rules};
-use norsty_search::HashedWords;
-use norsty_search::vindex::{self, VPoint, VQuery, VectorIndex};
-use norsty_search::{Embed, FastEmbed};
+use norsty_runtime::memory::{AsOf, Memory, Rules};
 use serde_json::json;
 
-/// Recall on Qdrant Edge.
-pub struct EdgeRecall {
-    index: Box<dyn VectorIndex>,
-    embed: Box<dyn Embed>,
-}
-
-impl std::fmt::Debug for EdgeRecall {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("EdgeRecall").field("index", &self.index).finish_non_exhaustive()
-    }
-}
-
-impl EdgeRecall {
-    pub fn open(data: &Path) -> anyhow::Result<Self> {
-        let models = data.join("models");
-        // The model is used only when its files are here: opening must not download.
-        let embed: Box<dyn Embed> = if models.join("models--Xenova--bge-small-en-v1.5").exists() {
-            Box::new(FastEmbed::new(&models)?)
-        } else {
-            Box::new(HashedWords)
-        };
-        Ok(Self { index: vindex::open(&data.join("runtime"), "memory")?, embed })
-    }
-
-    fn vector(&self, text: &str) -> Result<Vec<f32>, String> {
-        self.embed
-            .embed(&[text.to_owned()])
-            .map_err(|e| e.to_string())?
-            .pop()
-            .ok_or_else(|| "no embedding".to_owned())
-    }
-}
-
-impl Recall for EdgeRecall {
-    fn put(&self, id: u64, scope: &str, text: &str, known_at: i64) -> Result<(), String> {
-        let mut payload = serde_json::Map::new();
-        payload.insert("scope".into(), json!(scope));
-        let point = VPoint { id, vector: self.vector(text)?, known_at, payload };
-        self.index.upsert(vec![point]).map_err(|e| e.to_string())
-    }
-
-    fn near(
-        &self,
-        scope: &str,
-        text: &str,
-        as_of: i64,
-        k: usize,
-    ) -> Result<Vec<(u64, f32)>, String> {
-        let mut q = VQuery::new(self.vector(text)?, as_of, k);
-        q.must.push(("scope".into(), json!(scope)));
-        Ok(self
-            .index
-            .query(&q)
-            .map_err(|e| e.to_string())?
-            .into_iter()
-            .map(|h| (h.id, h.score))
-            .collect())
-    }
-
-    fn has(&self, id: u64) -> bool {
-        self.index.get(&[id]).is_ok_and(|p| !p.is_empty())
-    }
-}
-
-/// The host's memory.
-pub fn open(data: &Path) -> anyhow::Result<Memory> {
-    Ok(Memory::open(
-        &data.join("runtime/memory.db"),
-        Rules::default(),
-        Box::new(EdgeRecall::open(data)?),
-    )?)
-}
+pub use norsty_api::memory::open;
 
 #[derive(Debug, clap::Args)]
 pub struct Args {
@@ -123,7 +47,7 @@ pub fn run_cmd(args: &Args) -> anyhow::Result<()> {
             let run =
                 args.arg.as_deref().ok_or_else(|| anyhow::anyhow!("norsty memory rebuild RUN"))?;
             let journal =
-                norsty_runtime::journal::Journal::open(&crate::run_cmd::journal_path(&data))?;
+                norsty_runtime::journal::Journal::open(&norsty_api::paths::journal(&data))?;
             let memory = Memory::rebuild(&journal.events(run)?, Rules::default())?;
             print(memory.all()?.iter().map(|f| json!(f)).collect());
         }

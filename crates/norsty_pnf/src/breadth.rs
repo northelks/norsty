@@ -135,3 +135,117 @@ pub fn crossings(values: &[f64]) -> Vec<Crossing> {
     }
     out
 }
+
+impl Constituent {
+    /// A member drawn on the chapter's terms: 3-box, log scale, `box_pct` percent. The box is
+    /// the index's sensitivity (ch. 9): a smaller one reverses members' signals more often and
+    /// makes the breadth line quicker; every member of one line takes the same box.
+    pub fn drawn(
+        closes: &[f64],
+        box_pct: f64,
+        member_from: usize,
+        member_to: usize,
+    ) -> Result<Self, crate::construction::BuildError> {
+        let series =
+            crate::construction::Series { close: closes, high: None, low: None, open: None };
+        let chart = crate::construction::build(
+            series,
+            box_pct,
+            3,
+            crate::construction::Method::Close,
+            crate::construction::ScaleKind::Pct,
+        )?;
+        let events = crate::patterns::find(&chart, &crate::patterns::Rules::default());
+        let mains = crate::trendlines::main_lines(&chart, &events);
+        Ok(Self { chart, events, mains, member_from, member_to })
+    }
+}
+
+/// Whether the members of a breadth line are those of their time or today's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Survivorship {
+    /// Each member counts over the bars it belonged to the index.
+    Free,
+    /// Members chosen as they stand now (our own universe, with no history of membership):
+    /// those that fell out of the market are missing, so the line leans bullish.
+    Biased,
+}
+
+/// A breadth line and how far its members can be trusted.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct BreadthLine {
+    pub measure: Measure,
+    pub values: Vec<f64>,
+    pub survivorship: Survivorship,
+}
+
+/// [`line`] with its survivorship marked, as every breadth result must be.
+#[must_use]
+pub fn marked_line(
+    constituents: &[Constituent],
+    measure: Measure,
+    bars: usize,
+    survivorship: Survivorship,
+) -> BreadthLine {
+    BreadthLine { measure, values: line(constituents, measure, bars), survivorship }
+}
+
+/// A breadth line as a P&F chart of its own (ch. 9): `points` a box on the 0..100 scale and
+/// the usual reversal; read with the usual signals.
+pub fn chart(
+    values: &[f64],
+    points: f64,
+    reversal: i64,
+) -> Result<Option<Chart>, crate::construction::BuildError> {
+    crate::indicators::chart(values, points, reversal, crate::construction::ScaleKind::Fixed)
+}
+
+/// A divergence of the breadth line from its index (ch. 9): the index makes a new high (low)
+/// over its last `window` bars while the line stays below (above) where it stood at the
+/// index's previous such high (low), with the line in the 30 to 70 trend change area; a
+/// warning, not a signal.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Divergence {
+    pub bar: usize,
+    /// Weakness of a rise (the index higher, the line lower), or strength of a fall.
+    pub weak_rise: bool,
+}
+
+/// The divergences of `values` from `index` (one value per bar each), each known at its bar.
+#[must_use]
+pub fn divergences(index: &[f64], values: &[f64], window: usize) -> Vec<Divergence> {
+    let mut out = Vec::new();
+    let (mut last_high, mut last_low): (Option<usize>, Option<usize>) = (None, None);
+    let n = index.len().min(values.len());
+    for bar in window..n {
+        let before = &index[bar - window..bar];
+        let value = values[bar];
+        if !value.is_finite() {
+            continue;
+        }
+        let middle = (30.0..=70.0).contains(&value);
+        if before.iter().all(|&p| index[bar] > p) {
+            if let Some(previous) = last_high
+                && middle
+                && values[previous].is_finite()
+                && value < values[previous]
+                && index[bar] > index[previous]
+            {
+                out.push(Divergence { bar, weak_rise: true });
+            }
+            last_high = Some(bar);
+        }
+        if before.iter().all(|&p| index[bar] < p) {
+            if let Some(previous) = last_low
+                && middle
+                && values[previous].is_finite()
+                && value > values[previous]
+                && index[bar] < index[previous]
+            {
+                out.push(Divergence { bar, weak_rise: false });
+            }
+            last_low = Some(bar);
+        }
+    }
+    out
+}

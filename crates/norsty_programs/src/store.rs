@@ -75,6 +75,7 @@ impl Store {
         db.busy_timeout(std::time::Duration::from_secs(10))?;
         db.execute_batch(SCHEMA)?;
         db.execute_batch(crate::theses::SCHEMA)?;
+        crate::theses::migrate(&db)?;
         Ok(Self { db: Mutex::new(db) })
     }
 
@@ -82,6 +83,7 @@ impl Store {
         let db = Connection::open_in_memory()?;
         db.execute_batch(SCHEMA)?;
         db.execute_batch(crate::theses::SCHEMA)?;
+        crate::theses::migrate(&db)?;
         Ok(Self { db: Mutex::new(db) })
     }
 

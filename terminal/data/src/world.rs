@@ -1,5 +1,5 @@
 //! The world the Terminal shows (2026-11-30: the real market only): symbols, quotes, bars
-//! and the paper account as `norsty feed` and the local store report them. Nothing here
+//! and the paper account as the feed and the local store report them. Nothing here
 //! is simulated and there is no network code in this crate: the feed is a child process
 //! and its events come in through [`World::on_trade`] and the other `on_*` methods.
 
@@ -41,7 +41,7 @@ pub struct World {
     pub bars_rev: u64,
     pub killed: bool,
     /// The real market (2026-11-30): symbols, quotes, bars and the paper account come from
-    /// `norsty feed` and the local store; nothing is simulated.
+    /// the feed and the local store; nothing is simulated.
     pub live: bool,
     /// The paper account as Alpaca last reported it.
     pub acct: Option<LiveAccount>,
@@ -161,7 +161,9 @@ impl World {
                 .collect(),
             Tf::D1 => self.daily_with_today(s),
             Tf::W1 => market::weekly(&self.daily_with_today(s)),
-            _ => market::aggregate(self.minutes(s), tf, ext),
+            Tf::M5 | Tf::M15 | Tf::M30 | Tf::H1 | Tf::H4 => {
+                market::aggregate(self.minutes(s), tf, ext)
+            }
         }
     }
 
@@ -278,24 +280,9 @@ impl World {
     }
 }
 
-fn f(v: &serde_json::Value) -> f64 {
-    v.as_f64().or_else(|| v.as_str().and_then(|s| s.parse().ok())).unwrap_or(0.0)
-}
-
-fn fo(v: &serde_json::Value) -> Option<f64> {
-    (!v.is_null()).then(|| f(v)).filter(|x| *x != 0.0)
-}
-
-fn ts(v: &serde_json::Value) -> Option<i64> {
-    let s = v.as_str()?;
-    let (date, time) = s.split_once('T')?;
-    let mut d = date.split('-').map(|x| x.parse::<i64>().ok());
-    let (y, m, dd) = (d.next()??, d.next()??, d.next()??);
-    let hms: Vec<i64> = time.get(..8)?.split(':').filter_map(|x| x.parse().ok()).collect();
-    if hms.len() != 3 {
-        return None;
-    }
-    Some(cal::days_from(y, m as u32, dd as u32) * 86_400 + hms[0] * 3600 + hms[1] * 60 + hms[2])
+/// An RFC 3339 time as epoch seconds, its offset applied.
+fn seconds(text: Option<&str>) -> Option<i64> {
+    text?.parse::<jiff::Timestamp>().ok().map(jiff::Timestamp::as_second)
 }
 
 impl World {
@@ -416,61 +403,69 @@ impl World {
         self.bars_rev += 1;
     }
 
-    /// A snapshot: the last price, the day so far and the previous close.
-    pub fn on_snapshot(&mut self, v: &serde_json::Value) {
-        let Some(s) = v["s"].as_str() else { return };
+    /// A snapshot: the last price, the day so far and the previous close. A field that came
+    /// replaces the one held, a zero too; a missing one keeps it.
+    pub fn on_snapshot(&mut self, snapshot: &norsty_proto::feed::Snapshot) {
+        use norsty_proto::feed::SnapshotTime;
+        let s = snapshot.symbol.as_str();
         self.ensure_symbol(s, "");
         let Some(q) = self.quotes.get_mut(s) else { return };
-        if let Some(px) = fo(&v["px"]) {
-            q.px = px;
+        q.px = snapshot.price.unwrap_or(q.px);
+        q.prev = snapshot.previous_close.unwrap_or(q.prev);
+        q.open = snapshot.open.unwrap_or(q.open);
+        q.high = snapshot.high.unwrap_or(q.high);
+        q.low = snapshot.low.unwrap_or(q.low);
+        q.volume = snapshot.volume.unwrap_or(q.volume);
+        q.bid = snapshot.bid.unwrap_or(q.bid);
+        q.ask = snapshot.ask.unwrap_or(q.ask);
+        if let Some(previous) = snapshot.previous_volume {
+            q.rvol = q.volume / previous.max(1.0);
         }
-        q.prev = fo(&v["prev"]).unwrap_or(q.prev);
-        q.open = fo(&v["open"]).unwrap_or(q.open);
-        q.high = fo(&v["high"]).unwrap_or(q.high);
-        q.low = fo(&v["low"]).unwrap_or(q.low);
-        q.volume = fo(&v["vol"]).unwrap_or(q.volume);
-        q.bid = fo(&v["bid"]).unwrap_or(q.bid);
-        q.ask = fo(&v["ask"]).unwrap_or(q.ask);
-        if let Some(pv) = fo(&v["prev_vol"]) {
-            q.rvol = q.volume / pv.max(1.0);
-        }
-        q.t = ts(&v["t"]).unwrap_or(q.t);
+        let time = match &snapshot.time {
+            Some(SnapshotTime::Seconds(t)) => Some(*t),
+            Some(SnapshotTime::Text(text)) => seconds(Some(text)),
+            None => None,
+        };
+        q.t = time.unwrap_or(q.t);
         q.stale = false;
     }
 
     /// The account report.
-    pub fn on_account(&mut self, a: &serde_json::Value) {
+    pub fn on_account(&mut self, a: &norsty_proto::paper::PaperAccount) {
         self.acct = Some(LiveAccount {
-            number: a["account_number"].as_str().unwrap_or("").to_string(),
-            status: a["status"].as_str().unwrap_or("").to_string(),
-            equity: f(&a["equity"]),
-            last_equity: f(&a["last_equity"]),
-            cash: f(&a["cash"]),
-            buying_power: f(&a["buying_power"]),
+            number: a.account_number.clone(),
+            status: a.status.clone(),
+            equity: a.equity.unwrap_or(0.0),
+            last_equity: a.last_equity.unwrap_or(0.0),
+            cash: a.cash.unwrap_or(0.0),
+            buying_power: a.buying_power.unwrap_or(0.0),
             at: now(),
         });
-        self.cash = f(&a["cash"]);
-        self.killed = a["trading_blocked"].as_bool().unwrap_or(false);
+        self.cash = a.cash.unwrap_or(0.0);
+        self.killed = a.trading_blocked;
     }
 
     /// The positions report; returns the positions opened and closed since the last one.
-    pub fn on_positions(&mut self, list: &serde_json::Value) -> Vec<Change> {
+    pub fn on_positions(&mut self, list: &[norsty_proto::paper::PaperPosition]) -> Vec<Change> {
         let mut next = Vec::new();
-        for p in list.as_array().into_iter().flatten() {
-            let Some(s) = p["symbol"].as_str() else { continue };
-            let qty = f(&p["qty"]) as i64;
+        for p in list {
+            let s = p.symbol.as_str();
+            if s.is_empty() {
+                continue;
+            }
+            let qty = p.qty.unwrap_or(0.0) as i64;
             self.ensure_symbol(s, "");
             if let Some(q) = self.quotes.get_mut(s)
                 && (q.px <= 0.0 || q.stale)
             {
-                q.px = f(&p["current_price"]);
-                q.prev = fo(&p["lastday_price"]).unwrap_or(q.prev);
+                q.px = p.current_price.unwrap_or(q.px);
+                q.prev = p.lastday_price.unwrap_or(q.prev);
             }
             let old = self.positions.iter().find(|x| x.s == s);
             next.push(Position {
                 s: s.into(),
                 qty,
-                avg: f(&p["avg_entry_price"]),
+                avg: p.avg_entry_price.unwrap_or(0.0),
                 stop: old.map_or(0.0, |o| o.stop),
                 target: old.map_or(0.0, |o| o.target),
                 by: old.map_or_else(String::new, |o| o.by.clone()),
@@ -488,7 +483,7 @@ impl World {
                 match o.kind {
                     OrderKind::Stop | OrderKind::StopLimit | OrderKind::Trailing => p.stop = o.px,
                     OrderKind::Limit => p.target = o.px,
-                    _ => {}
+                    OrderKind::Market | OrderKind::Bracket => {}
                 }
             }
         }
@@ -511,20 +506,23 @@ impl World {
 
     /// The orders report (newest first); returns orders new, filled and cancelled since the
     /// last one (nothing on the first report).
-    pub fn on_orders(&mut self, list: &serde_json::Value) -> Vec<Change> {
+    pub fn on_orders(&mut self, list: &[norsty_proto::paper::PaperOrder]) -> Vec<Change> {
         let first = !self.orders_seen;
         let mut next = Vec::new();
-        for o in list.as_array().into_iter().flatten() {
-            let Some(s) = o["symbol"].as_str() else { continue };
-            let kind = match o["type"].as_str() {
+        for o in list {
+            let s = o.symbol.as_str();
+            if s.is_empty() {
+                continue;
+            }
+            let kind = match o.kind.as_deref() {
                 Some("market") => OrderKind::Market,
                 Some("stop") => OrderKind::Stop,
                 Some("stop_limit") => OrderKind::StopLimit,
                 Some("trailing_stop") => OrderKind::Trailing,
-                _ if o["order_class"] == "bracket" => OrderKind::Bracket,
+                _ if o.order_class.as_deref() == Some("bracket") => OrderKind::Bracket,
                 _ => OrderKind::Limit,
             };
-            let status = match o["status"].as_str() {
+            let status = match o.status.as_deref() {
                 Some("filled") => OrderStatus::Filled,
                 Some("canceled" | "expired" | "replaced" | "done_for_day") => {
                     OrderStatus::Cancelled
@@ -532,44 +530,42 @@ impl World {
                 Some("rejected" | "suspended") => OrderStatus::Rejected,
                 _ => OrderStatus::Working,
             };
-            let px = fo(&o["limit_price"])
-                .or_else(|| fo(&o["stop_price"]))
-                .or_else(|| fo(&o["filled_avg_price"]))
-                .unwrap_or(0.0);
-            let placed = ts(&o["created_at"]).unwrap_or(0);
-            let mut path = vec![(
-                placed,
-                "created".to_string(),
-                o["client_order_id"].as_str().unwrap_or("").to_string(),
-            )];
-            if let Some(t) = ts(&o["filled_at"]) {
+            let px = o.limit_price.or(o.stop_price).or(o.filled_avg_price).unwrap_or(0.0);
+            let placed = seconds(o.created_at.as_deref()).unwrap_or(0);
+            let filled_at = seconds(o.filled_at.as_deref());
+            let mut path = vec![(placed, "created".to_string(), o.client_order_id.clone())];
+            if let Some(t) = filled_at {
                 path.push((
                     t,
                     "filled".into(),
-                    format!("{} @ {}", f(&o["filled_qty"]), f(&o["filled_avg_price"])),
+                    format!(
+                        "{} @ {}",
+                        o.filled_qty.unwrap_or(0.0),
+                        o.filled_avg_price.unwrap_or(0.0)
+                    ),
                 ));
             }
-            if let Some(t) = ts(&o["canceled_at"]) {
+            if let Some(t) = seconds(o.canceled_at.as_deref()) {
                 path.push((t, "cancelled".into(), String::new()));
             }
             next.push(Order {
-                id: o["id"].as_str().unwrap_or("").to_string(),
+                id: o.id.clone(),
                 s: s.into(),
-                side: if o["side"] == "buy" { Side::Buy } else { Side::Sell },
+                side: if o.side == "buy" { Side::Buy } else { Side::Sell },
                 kind,
-                qty: f(&o["qty"]) as i64,
+                qty: o.qty.unwrap_or(0.0) as i64,
                 px,
-                stop: fo(&o["stop_price"]),
+                stop: o.stop_price,
                 target: None,
-                by: o["client_order_id"].as_str().unwrap_or("").to_string(),
+                by: o.client_order_id.clone(),
                 status,
                 placed,
-                filled_at: ts(&o["filled_at"]),
-                fill_px: fo(&o["filled_avg_price"]),
+                filled_at,
+                fill_px: o.filled_avg_price,
                 note: format!(
                     "{} · {}",
-                    o["time_in_force"].as_str().unwrap_or(""),
-                    o["status"].as_str().unwrap_or("")
+                    o.time_in_force.as_deref().unwrap_or(""),
+                    o.status.as_deref().unwrap_or("")
                 ),
                 venue: Venue::Paper,
                 path,
@@ -659,4 +655,61 @@ pub fn now() -> i64 {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs() as i64)
         .unwrap_or(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use norsty_proto::feed::{Snapshot, SnapshotTime};
+    use norsty_proto::paper::PaperOrder;
+
+    fn snapshot(bid: Option<f64>) -> Snapshot {
+        Snapshot {
+            symbol: "AAPL".into(),
+            price: Some(100.0),
+            previous_close: Some(99.0),
+            open: None,
+            high: None,
+            low: None,
+            volume: Some(0.0),
+            previous_volume: None,
+            bid,
+            ask: None,
+            time: Some(SnapshotTime::Text("2026-12-15T10:00:00-05:00".into())),
+        }
+    }
+
+    /// `fo()` read an honest zero as missing: a bid that fell to 0 kept the old one.
+    #[test]
+    fn a_zero_in_a_snapshot_replaces_what_was_held() {
+        let mut world = World::live();
+        world.on_snapshot(&snapshot(Some(10.0)));
+        world.on_snapshot(&snapshot(Some(0.0)));
+        let quote = &world.quotes["AAPL"];
+        assert_eq!(quote.bid, 0.0);
+        assert_eq!(quote.volume, 0.0);
+        // A missing field keeps what was held.
+        world.on_snapshot(&snapshot(None));
+        assert_eq!(world.quotes["AAPL"].bid, 0.0);
+        assert_eq!(world.quotes["AAPL"].prev, 99.0);
+    }
+
+    /// The hand parser dropped the offset: 10:00 in New York is 15:00 UTC.
+    #[test]
+    fn times_keep_their_offset() {
+        let mut world = World::live();
+        world.on_snapshot(&snapshot(None));
+        let fifteen_utc = cal::days_from(2026, 12, 15) * 86_400 + 15 * 3600;
+        assert_eq!(world.quotes["AAPL"].t, fifteen_utc);
+        let order = PaperOrder {
+            symbol: "AAPL".into(),
+            side: "buy".into(),
+            stop_price: Some(0.0),
+            created_at: Some("2026-12-15T15:00:00.123456Z".into()),
+            ..PaperOrder::default()
+        };
+        world.on_orders(&[order]);
+        assert_eq!(world.orders[0].placed, fifteen_utc);
+        assert_eq!(world.orders[0].stop, Some(0.0));
+    }
 }

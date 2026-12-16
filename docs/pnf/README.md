@@ -20,5 +20,8 @@ worked examples.
 | 11 Chart examples | `reading` | [ch11-reading.md](ch11-reading.md) |
 | 12 Bullish and bearish stocks | `scan` | [ch12-scan.md](ch12-scan.md) |
 
+[coverage.md](coverage.md) maps every section of the book to a module and a test, or to
+the plan step that fills the gap.
+
 Not a chapter of the book: [adjustments.md](adjustments.md) records how splits and
 dividends enter a chart (`adjust`).

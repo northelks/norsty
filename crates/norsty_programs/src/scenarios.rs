@@ -57,6 +57,7 @@ fn gap_through_the_stop(program: &norsty_dsl::Program) -> Option<String> {
     let tokens = "O6 X4 O3 X5 O3 X6 O3 X7 O3 X8 O30";
     let bars = bars(tokens, spec.box_size, spec.reversal, Arrival::Gap).ok()?;
     let mut driver = Driver::new(running(program)).ok()?;
+    driver.prepare(&bars).ok()?;
     let mut position = 0.0;
     let mut held_before_gap = false;
     let last = bars.len() - 1;

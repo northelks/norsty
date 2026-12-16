@@ -132,7 +132,7 @@ pub fn draw_levels(
             let x0 = l.from.and_then(|f| (p.x_from)(f)).unwrap_or(p.left).max(p.left);
             let a = match l.style {
                 LevelStyle::Thin => 0.45,
-                _ => 0.75,
+                LevelStyle::Solid | LevelStyle::Dashed => 0.75,
             } * if hot { 1.3 } else { 1.0 };
             let c = t::alpha(l.color, (l.color.a * a).min(1.0));
             match l.style {

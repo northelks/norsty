@@ -131,3 +131,72 @@ fn shadow_on_history_counts_no_bar_after_its_now() {
     assert_eq!(shadow.details["days"], 0, "{:?}", shadow.details);
     assert_eq!(shadow.details["decisions"], 0, "{:?}", shadow.details);
 }
+
+/// A version whose rules are the earlier one's, however written, spends no held-out try and
+/// adds no held-out trial: it can learn nothing new there (plan N0).
+#[test]
+fn the_same_rules_resubmitted_spend_no_held_out_try() {
+    let dir = tempfile::tempdir().unwrap();
+    let ledger = dir.path().join("trials.jsonl");
+    let store = Store::in_memory().unwrap();
+    let pass_up_to_held_out = |version: u32| {
+        for gate in [Gate::Checker, Gate::Scenarios, Gate::Simulation] {
+            let row = norsty_programs::GateRow {
+                gate,
+                outcome: Outcome::Passed,
+                at_ms: 1,
+                details: serde_json::json!({}),
+            };
+            store.record("pnf-trend", version, &row).unwrap();
+        }
+    };
+    store.submit(PNF_TREND, "writer", "trend breakouts", 1).unwrap();
+    pass_up_to_held_out(1);
+    let market = Synthetic::new(12);
+    let now_ms = (day((2026, 1, 1)) + 3_600) * 1000;
+    let gates = Gates { store: &store, market: &market, ledger: ledger.clone(), now_ms };
+    gates.run("pnf-trend", Some(1), Gate::HeldOut).unwrap();
+    assert_eq!(store.held_out_tries("pnf-trend").unwrap(), 1);
+    let held = |trials: &[norsty_backtest::ledger::Trial]| {
+        trials.iter().filter(|t| t.params.ends_with("gate=held-out")).count()
+    };
+    assert_eq!(held(&norsty_backtest::ledger::load(&ledger).unwrap()), 1);
+
+    // Version 2: the same rules, the pattern lists in another order and a comment.
+    let same = PNF_TREND
+        .replace("(version 1)", "(version 2)")
+        .replace("(pattern double triple multiple)", "(pattern multiple triple double)");
+    let same = format!("; written again\n{same}");
+    store.submit(&same, "writer", "the same, reworded", 2).unwrap();
+    pass_up_to_held_out(2);
+    let (_, rows) = gates.run("pnf-trend", Some(2), Gate::HeldOut).unwrap();
+    let row = rows.iter().find(|r| r.gate == Gate::HeldOut).expect("the held-out gate ran");
+    assert!(row.details.get("repeat_of").is_some(), "{:?}", row.details);
+    assert_eq!(store.held_out_tries("pnf-trend").unwrap(), 1, "a try spent on the same rules");
+    assert_eq!(held(&norsty_backtest::ledger::load(&ledger).unwrap()), 1);
+}
+
+#[test]
+fn the_same_rules_under_another_name_are_noted_as_near() {
+    let dir = tempfile::tempdir().unwrap();
+    let ledger = dir.path().join("trials.jsonl");
+    let store = Store::in_memory().unwrap();
+    store.submit(PNF_TREND, "writer", "trend breakouts", 1).unwrap();
+    // Later, the same rules renamed, a pattern list reordered.
+    let renamed = PNF_TREND
+        .replace("\"pnf-trend\"", "\"breakout-again\"")
+        .replace("(pattern double triple multiple)", "(pattern multiple triple double)");
+    store.submit(&renamed, "writer", "breakouts, again", 2).unwrap();
+    let market = Synthetic::new(8);
+    let now_ms = (day((2026, 1, 1)) + 3_600) * 1000;
+    let gates = Gates { store: &store, market: &market, ledger: ledger.clone(), now_ms };
+    gates.run("pnf-trend", None, Gate::Simulation).unwrap();
+    gates.run("breakout-again", None, Gate::Simulation).unwrap();
+    let trials = norsty_backtest::ledger::load(&ledger).unwrap();
+    let first = trials.iter().find(|t| t.family == "program/pnf-trend").unwrap();
+    let second = trials.iter().find(|t| t.family == "program/breakout-again").unwrap();
+    assert_eq!(first.near, None, "nothing came before it");
+    let near = second.near.as_ref().expect("the renamed copy is noted");
+    assert_eq!(near.program, "pnf-trend@1");
+    assert!(near.distance < 1e-9, "{near:?}");
+}

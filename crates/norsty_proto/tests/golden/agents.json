@@ -1,0 +1,120 @@
+{
+ "agents": [
+  {
+   "name": "researcher",
+   "type": "research",
+   "description": "reads the P&F chart of each symbol blind and states a thesis: up or down, and why; the critic's rule drops the unsure",
+   "functions": [
+    "read_chart"
+   ],
+   "start": "norsty run think SYMBOL...",
+   "spawn": null,
+   "state": "stopped",
+   "running": 0,
+   "runs": 1,
+   "calls": 33,
+   "tokens": 23822,
+   "usd": 0.0,
+   "last_ms": 1796024000000,
+   "last": "read: up · 85% sure",
+   "universe": []
+  },
+  {
+   "name": "auditor",
+   "type": "research",
+   "description": "checks each thesis when it comes due against what the chart did and writes the lesson to memory",
+   "functions": [
+    "write_lesson"
+   ],
+   "start": "norsty run think SYMBOL...",
+   "spawn": null,
+   "state": "stopped",
+   "running": 0,
+   "runs": 1,
+   "calls": 27,
+   "tokens": 47560,
+   "usd": 0.0,
+   "last_ms": 1796024000000,
+   "last": "lesson: reversal (invalidated)",
+   "universe": []
+  },
+  {
+   "name": "writer",
+   "type": "write",
+   "description": "turns a thesis into a P&F program in the DSL; the gates decide whether it may trade",
+   "functions": [
+    "write_program"
+   ],
+   "start": "norsty run write --name N --thesis T",
+   "spawn": null,
+   "state": "stopped",
+   "running": 0,
+   "runs": 6,
+   "calls": 6,
+   "tokens": 12901,
+   "usd": 0.0,
+   "last_ms": 1785729652950,
+   "last": "wrote catapult-breakout",
+   "universe": []
+  }
+ ],
+ "host": null,
+ "runs": [
+  {
+   "run": "1788235200000-0",
+   "started_ms": 1788235200000,
+   "ended_ms": 1796024000000,
+   "what": {
+    "what": "think",
+    "symbols": [
+     "NVDA",
+     "AAPL",
+     "MSFT"
+    ],
+    "every": 60,
+    "pace": {
+     "speed": 200000.0
+    },
+    "until_ms": 1796014800000
+   },
+   "events": 43890,
+   "calls": 60
+  },
+  {
+   "run": "1785729600000-5",
+   "started_ms": 1785729600000,
+   "ended_ms": 1785729641770,
+   "what": {
+    "what": "write",
+    "symbols": [],
+    "every": 60,
+    "pace": {
+     "speed": 10.0
+    },
+    "until_ms": 1796765736477
+   },
+   "events": 6,
+   "calls": 1
+  },
+  {
+   "run": "1785729600000-4",
+   "started_ms": 1785729600000,
+   "ended_ms": 1785729624740,
+   "what": {
+    "what": "write",
+    "symbols": [],
+    "every": 60,
+    "pace": {
+     "speed": 10.0
+    },
+    "until_ms": 1796765708365
+   },
+   "events": 6,
+   "calls": 1
+  }
+ ],
+ "memory": {
+  "group:research": 27,
+  "group:write": 6
+ }
+}

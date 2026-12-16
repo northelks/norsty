@@ -1,0 +1,56 @@
+{
+ "trials": 10,
+ "families": [
+  {
+   "family": "program/bear-trap",
+   "trials": 2,
+   "line_of_versions": 2,
+   "worlds": [
+    "history"
+   ],
+   "best": {
+    "params": "v1 gate=simulation",
+    "symbol": "top100",
+    "sharpe": 0.05594097712754584,
+    "return": 0.010049984429571612,
+    "trades": 153
+   },
+   "last_at": 1785729600,
+   "curve": []
+  },
+  {
+   "family": "program/catapult-breakout",
+   "trials": 2,
+   "line_of_versions": 2,
+   "worlds": [
+    "history"
+   ],
+   "best": {
+    "params": "v1 gate=held-out",
+    "symbol": "top100",
+    "sharpe": 0.02255974723550979,
+    "return": 0.0006444538136622935,
+    "trades": 46
+   },
+   "last_at": 1785729600,
+   "curve": []
+  },
+  {
+   "family": "program/low-pole",
+   "trials": 2,
+   "line_of_versions": 2,
+   "worlds": [
+    "history"
+   ],
+   "best": {
+    "params": "v1 gate=simulation",
+    "symbol": "top100",
+    "sharpe": 0.037449955250120834,
+    "return": 0.008322736547018872,
+    "trades": 448
+   },
+   "last_at": 1785729600,
+   "curve": []
+  }
+ ]
+}

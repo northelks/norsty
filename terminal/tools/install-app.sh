@@ -10,6 +10,6 @@ APP=$("$ROOT/tools/bundle.sh" | tail -1)
 DEST="/Applications/Norsty.app"
 # Older names of the app.
 rm -rf "$DEST" /Applications/NorstyTerminal.app "/Applications/Norsty Terminal.app" "/Applications/Norsty Lab.app" /Applications/NorstyLab.app
-ditto "$ROOT/$APP" "$DEST"
+ditto "$APP" "$DEST"
 mdimport "$DEST" 2>/dev/null || true
 echo "Installed $DEST"

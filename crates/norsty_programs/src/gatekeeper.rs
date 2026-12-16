@@ -141,4 +141,52 @@ mod tests {
         let (p, why) = g.permission("AAPL", last - 3 * DAY);
         assert_eq!(p, Permission::Blocked, "{why}: the report before `last` is expected then");
     }
+
+    /// The window runs from a week before the expected report to two days after, both ends in.
+    #[test]
+    fn the_block_window_ends_are_inside() {
+        let last = 1_700_000_000;
+        let g = Gatekeeper::new(HashMap::from([("MSFT".to_owned(), vec![last])]), BTreeSet::new());
+        let expected = last + REPORT_EVERY_DAYS * DAY;
+        let at = |t: i64| g.permission("MSFT", t).0;
+        assert_eq!(at(expected - BLOCK_BEFORE_DAYS * DAY), Permission::Blocked);
+        assert_eq!(at(expected - BLOCK_BEFORE_DAYS * DAY - 1), Permission::Allowed);
+        assert_eq!(at(expected + BLOCK_AFTER_DAYS * DAY), Permission::Blocked);
+        assert_eq!(at(expected + BLOCK_AFTER_DAYS * DAY + 1), Permission::Allowed);
+    }
+
+    /// A ticker with no filings is allowed, and the reason says whether filings exist at all.
+    #[test]
+    fn a_ticker_without_reports_says_why_it_is_allowed() {
+        let empty = Gatekeeper::default();
+        let (p, why) = empty.permission("SPY", 1_700_000_000);
+        assert_eq!(p, Permission::Allowed);
+        assert!(why.contains("EDGAR not downloaded"), "{why}");
+        let some = Gatekeeper::new(HashMap::from([("AAPL".to_owned(), vec![1])]), BTreeSet::new());
+        let (p, why) = some.permission("SPY", 1_700_000_000);
+        assert_eq!(p, Permission::Allowed);
+        assert!(why.contains("no report of it"), "{why}");
+    }
+
+    /// The data folder's block list and EDGAR filings are read; a broken block list blocks
+    /// nothing rather than failing.
+    #[test]
+    fn open_reads_the_block_list_and_the_filings() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("gatekeeper.json"), r#"{"blocked": ["tsla"]}"#).unwrap();
+        std::fs::create_dir_all(dir.path().join("edgar")).unwrap();
+        let db = rusqlite::Connection::open(dir.path().join("edgar").join("edgar.db")).unwrap();
+        db.execute_batch(
+            "CREATE TABLE filings (symbol TEXT, form TEXT, accepted_at INTEGER);
+             INSERT INTO filings VALUES ('NVDA', '10-Q', 1700000000), ('NVDA', '8-K', 1710000000);",
+        )
+        .unwrap();
+        drop(db);
+        let g = Gatekeeper::open(dir.path());
+        assert_eq!(g.permission("TSLA", 0).0, Permission::Blocked);
+        let expected = 1_700_000_000 + REPORT_EVERY_DAYS * DAY;
+        assert_eq!(g.permission("NVDA", expected).0, Permission::Blocked);
+        std::fs::write(dir.path().join("gatekeeper.json"), "not json").unwrap();
+        assert_eq!(Gatekeeper::open(dir.path()).permission("TSLA", 0).0, Permission::Allowed);
+    }
 }

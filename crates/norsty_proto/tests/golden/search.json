@@ -1,0 +1,124 @@
+{
+ "symbol": "AAPL",
+ "as_of": "2026-11-24",
+ "query": "x2d o2u x1d o4d x1d o1e x4u o2u x4u o3u x1d o4d x4d o1u x2u o3d x2do2u o2ux1d x1do4d o4dx1d x1do1e o1ex4u x4uo2u o2ux4u x4uo3u o3ux1d x1do4d o4dx4d x4do1u o1ux2u x2uo3d",
+ "mode": "hybrid",
+ "hits": [
+  {
+   "symbol": "WFC",
+   "date": "2022-06-09",
+   "score": 0.01666666753590107,
+   "words": "o4d x1d o1e x4u o2u x1d o2d x4u o2u x1d o4d x4d o4d x4u o3u x1d o4dx1d x1do1e o1ex4u x4uo2u o2ux1d x1do2d o2dx4u x4uo2u o2ux1d x1do4d o4dx4d x4do4d o4dx4u x4uo3u o3ux1d",
+   "ret": -0.044642857142857095
+  },
+  {
+   "symbol": "MA",
+   "date": "2017-10-04",
+   "score": 0.01666666753590107,
+   "words": "x4u o2u x2d o4d x2d o1u x4u o2u x2e o4d x3d o3d x3d o2u x3u o3d x4uo2u o2ux2d x2do4d o4dx2d x2do1u o1ux4u x4uo2u o2ux2e x2eo4d o4dx3d x3do3d o3dx3d x3do2u o2ux3u x3uo3d",
+   "ret": 0.006991776966712049
+  }
+ ],
+ "mean_ret_known": -0.018825540088072523,
+ "note": "past stretches only; a hit's outcome shows only if it was known by as_of",
+ "windows": [
+  {
+   "symbol": "AAPL",
+   "date": "2026-11-24",
+   "query": true,
+   "t": [
+    1780545600,
+    1780632000,
+    1780891200
+   ],
+   "o": [
+    218.35,
+    220.86,
+    217.56
+   ],
+   "h": [
+    221.29,
+    221.37,
+    218.18
+   ],
+   "l": [
+    218.32,
+    218.56,
+    211.33
+   ],
+   "c": [
+    220.64,
+    219.56,
+    212.95
+   ],
+   "at": 120
+  },
+  {
+   "symbol": "WFC",
+   "date": "2022-06-09",
+   "score": 0.01666666753590107,
+   "words": "o4d x1d o1e x4u o2u x1d o2d x4u o2u x1d o4d x4d o4d x4u o3u x1d o4dx1d x1do1e o1ex4u x4uo2u o2ux1d x1do2d o2dx4u x4uo2u o2ux1d x1do4d o4dx4d x4do4d o4dx4u x4uo3u o3ux1d",
+   "ret": -0.044642857142857095,
+   "t": [
+    1639630800,
+    1639717200,
+    1639976400
+   ],
+   "o": [
+    29.63,
+    29.83,
+    29.85
+   ],
+   "h": [
+    29.98,
+    30.19,
+    29.93
+   ],
+   "l": [
+    29.24,
+    29.56,
+    28.93
+   ],
+   "c": [
+    29.7,
+    30.03,
+    29.16
+   ],
+   "at": 120
+  },
+  {
+   "symbol": "MA",
+   "date": "2017-10-04",
+   "score": 0.01666666753590107,
+   "words": "x4u o2u x2d o4d x2d o1u x4u o2u x2e o4d x3d o3d x3d o2u x3u o3d x4uo2u o2ux2d x2do4d o4dx2d x2do1u o1ux4u x4uo2u o2ux2e x2eo4d o4dx3d x3do3d o3dx3d x3do2u o2ux3u x3uo3d",
+   "ret": 0.006991776966712049,
+   "t": [
+    1492056000,
+    1492401600,
+    1492488000
+   ],
+   "o": [
+    242.99,
+    241.72,
+    238.12
+   ],
+   "h": [
+    244.81,
+    242.3,
+    239.49
+   ],
+   "l": [
+    240.92,
+    239.02,
+    236.41
+   ],
+   "c": [
+    242.3,
+    239.33,
+    237.21
+   ],
+   "at": 120
+  }
+ ],
+ "horizon_bars": 20
+}

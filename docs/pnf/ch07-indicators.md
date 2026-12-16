@@ -33,3 +33,11 @@ only, momentum, and an indicator chart whose columns and fills keep the price ba
 
 The relative-strength matrix and sector rotation stay an idea (plan §4); reading a stock's
 RS chart next to its price chart is the Terminal's (P5).
+
+## Reading RS beside the price (B6)
+
+`reading::read_with_relative(price, relative, rules)` reads the price chart and its
+relative-strength chart (from `indicators::chart`) the same way, lines, signals, stance and
+counts (RS targets) on each; `Readings::agree` says whether both stand on the same side, the
+chapter's stronger case.
+

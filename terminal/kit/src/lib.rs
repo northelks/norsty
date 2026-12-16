@@ -1,6 +1,15 @@
 //! `nt_kit`: Norsty Terminal's look and components on GPUI 0.2.2 (plan 3). No data here:
 //! components take plain values and callbacks.
 
+// The root workspace's lints, relaxed where GPUI's own idioms trip them.
+#![expect(
+    clippy::needless_pass_by_ref_mut,
+    missing_debug_implementations,
+    clippy::used_underscore_binding,
+    clippy::unused_self,
+    reason = "GPUI listeners and render helpers take `&mut Window` and `&mut Context` by convention; GPUI views hold entities, tasks and closures that have no Debug; GPUI keeps a running task alive in a `_task` field that is only replaced or dropped; GPUI action handlers are methods with a fixed signature"
+)]
+
 pub mod controls;
 pub mod desk;
 pub mod diag;

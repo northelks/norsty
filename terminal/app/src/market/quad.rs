@@ -19,7 +19,7 @@ use nt_kit::{Icon, btn, chip, segmented};
 
 use super::multi;
 use super::view::Which;
-use super::{ColumnInfo, Market, Mode};
+use super::{Column, ColumnInfo, Market, Mode};
 use crate::cmds::Run;
 
 impl Market {
@@ -271,6 +271,16 @@ impl Market {
                     cx.notify();
                 },
             )))
+            .child(
+                chip("flip", "FLIP", self.orientation == super::Orientation::Flipped, None)
+                    .on_click(cx.listener(|m, _, _, cx| {
+                        m.orientation = match m.orientation {
+                            super::Orientation::Upright => super::Orientation::Flipped,
+                            super::Orientation::Flipped => super::Orientation::Upright,
+                        };
+                        cx.notify();
+                    })),
+            )
             .child(self.agreement_map(cx))
             .when(o.shift > 0, |d| {
                 d.child(chip("shift", format!("◂ {} COLS", o.shift), true, None).on_click(
@@ -280,6 +290,160 @@ impl Market {
                     }),
                 ))
             })
+            .into_any_element()
+    }
+
+    /// The RS reading of `symbol` against the benchmark from `pnf.reading` (the reading Claude
+    /// gets), asked again when the bars change; its answer kept with its symbol.
+    fn poll_relative(&mut self, symbol: &str, bars: usize) {
+        if self.tf != Tf::D1 || symbol == super::BENCHMARK {
+            return;
+        }
+        if let Some((_, rx)) = &self.relative_job
+            && let Ok(answer) = rx.try_recv()
+        {
+            if let Some((asked, _)) = self.relative_job.take() {
+                let read = answer.ok().map(|v| {
+                    let r = &v["relative"];
+                    let side = match r["last_signal"]["side"].as_str() {
+                        Some("Buy") => Some(norsty_pnf::patterns::Side::Buy),
+                        Some("Sell") => Some(norsty_pnf::patterns::Side::Sell),
+                        Some(_) | None => None,
+                    };
+                    let column = match r["current_column"].as_str() {
+                        Some("X") => Some(Column::X),
+                        Some("O") => Some(Column::O),
+                        Some(_) | None => None,
+                    };
+                    (side, column)
+                });
+                self.relative = read.map(|r| (asked.0, r));
+            }
+        }
+        let want = (symbol.to_owned(), bars);
+        if self.relative_job.is_none() && self.relative_for != want {
+            self.relative_for = want.clone();
+            let params = serde_json::json!({ "symbol": symbol, "benchmark": super::BENCHMARK });
+            let store = crate::hub::store_of(&["bars".to_owned()]);
+            self.relative_job = Some((want, crate::feed::call(store, "pnf.reading", params)));
+        }
+    }
+
+    /// The trading chart and two informing charts (half the box; a one-box reversal) on one
+    /// clock: each one's trend and the targets their open counts share (chapter 6).
+    fn informing(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        use norsty_pnf::horizons::{Drawing, Horizon, shared_targets, trends_at};
+        use norsty_pnf::patterns::{Rules, Side};
+        use norsty_pnf::trendlines::Trend;
+        let bars = self.bars(cx);
+        let o = self.popts.clone();
+        let symbol = self.hub(cx).symbol.clone();
+        self.poll_relative(&symbol, bars.len());
+        let key = (
+            symbol.clone(),
+            self.tf,
+            bars.len(),
+            bars.last().map_or(0, |b| (b.c * 1e4) as i64),
+            o.clone(),
+        );
+        if self.horizons_key != key {
+            let (close, high, low): (Vec<f64>, Vec<f64>, Vec<f64>) = (
+                bars.iter().map(|b| b.c).collect(),
+                bars.iter().map(|b| b.h).collect(),
+                bars.iter().map(|b| b.l).collect(),
+            );
+            let times: Vec<i64> = bars.iter().map(|b| b.t).collect();
+            let series = norsty_pnf::Series {
+                close: &close,
+                high: Some(&high),
+                low: Some(&low),
+                open: None,
+            };
+            let unit = if o.scale == ScaleKind::Pct { "%" } else { "" };
+            let drawings = [
+                (format!("{}{unit} × {}", o.box_size, o.reversal), o.box_size, o.reversal),
+                (
+                    format!("{}{unit} × {}", o.box_size / 2.0, o.reversal),
+                    o.box_size / 2.0,
+                    o.reversal,
+                ),
+                (format!("{}{unit} × 1", o.box_size), o.box_size, 1),
+            ];
+            let horizons: Vec<Horizon> = drawings
+                .iter()
+                .filter_map(|(name, box_size, reversal)| {
+                    let drawing = Drawing {
+                        box_size: *box_size,
+                        reversal: *reversal,
+                        method: o.method,
+                        scale: o.scale,
+                    };
+                    Horizon::new(name, series, &times, drawing, &Rules::default()).ok()
+                })
+                .collect();
+            let now = times.last().copied().unwrap_or(0);
+            let last = close.last().copied().unwrap_or(0.0);
+            let mut shared: Vec<(Side, f64, usize)> = shared_targets(&horizons, now, 1.0)
+                .into_iter()
+                .filter_map(|group| {
+                    let first = group.first()?;
+                    let mut charts: Vec<&str> = group.iter().map(|t| t.horizon.as_str()).collect();
+                    charts.sort_unstable();
+                    charts.dedup();
+                    let mean = group.iter().map(|t| t.price).sum::<f64>() / group.len() as f64;
+                    (charts.len() >= 2).then_some((first.side, mean, charts.len()))
+                })
+                .collect();
+            // The nearest to the price first: the next level the charts agree on.
+            shared.sort_by(|a, b| (a.1 - last).abs().total_cmp(&(b.1 - last).abs()));
+            self.horizons = Rc::new(super::Horizons { trends: trends_at(&horizons, now), shared });
+            self.horizons_key = key;
+        }
+        let h = self.horizons.clone();
+        let relative = self.relative.as_ref().filter(|(s, ..)| *s == symbol).map(|(_, r)| *r);
+        let trend = |trend: Option<Trend>| match trend {
+            Some(Trend::Bull) => ("UP", t::up_c()),
+            Some(Trend::Bear) => ("DOWN", t::down_c()),
+            None => ("NO LINE", t::faint()),
+        };
+        div()
+            .flex()
+            .items_center()
+            .gap(px(10.))
+            .child(cap("CHARTS", 8.5, t::faint()))
+            .children(h.trends.iter().map(|(name, tr)| {
+                let (word, colour) = trend(*tr);
+                div()
+                    .flex()
+                    .gap(px(4.))
+                    .child(num(name.clone(), 9.5, t::dim()))
+                    .child(cap(word, 8.5, colour))
+            }))
+            .children(relative.map(|(side, column)| {
+                let (word, colour) = match side {
+                    Some(Side::Buy) => ("BUY", t::up_c()),
+                    Some(Side::Sell) => ("SELL", t::down_c()),
+                    None => ("NO SIGNAL", t::faint()),
+                };
+                let rising = match column {
+                    Some(Column::X) => " · X COLUMN",
+                    Some(Column::O) => " · O COLUMN",
+                    None => "",
+                };
+                div()
+                    .flex()
+                    .gap(px(4.))
+                    .child(num(format!("RS vs {}", super::BENCHMARK), 9.5, t::dim()))
+                    .child(cap(format!("{word}{rising}"), 8.5, colour))
+            }))
+            .children(h.shared.iter().take(2).map(|(side, price, charts)| {
+                let colour = if *side == Side::Buy { t::up_c() } else { t::down_c() };
+                cap(
+                    format!("SHARED TARGET {} · {charts} CHARTS", nt_charts::fmt_px(*price)),
+                    8.5,
+                    colour,
+                )
+            }))
             .into_any_element()
     }
 
@@ -381,11 +545,13 @@ impl Market {
         let s = h.symbol.clone();
         let w = &h.world;
         let q = w.quote(&s).cloned().unwrap_or_default();
-        let px_now = if q.px > 0.0 { q.px } else { bars.last().map_or(0.0, |b| b.c) };
+        let flipped = self.orientation == super::Orientation::Flipped;
+        // Upside down, the real prices (the quote, fills, orders, levels) mean nothing.
+        let px_now = if q.px > 0.0 && !flipped { q.px } else { bars.last().map_or(0.0, |b| b.c) };
         let fills: Vec<Fill> = w
             .orders
             .iter()
-            .filter(|o| o.s == s && o.status == OrderStatus::Filled)
+            .filter(|o| !flipped && o.s == s && o.status == OrderStatus::Filled)
             .map(|o| Fill {
                 t: o.filled_at.unwrap_or(o.placed),
                 price: o.fill_px.unwrap_or(o.px),
@@ -412,20 +578,21 @@ impl Market {
         });
         let sel_span =
             self.selection.and_then(|(a, z)| Some((bars.get(a.min(z))?.t, bars.get(a.max(z))?.t)));
-        let (levels, bands) = self.chart_levels(cx, px_now);
+        let (levels, bands) =
+            if flipped { (Vec::new(), Vec::new()) } else { self.chart_levels(cx, px_now) };
         self.levels_now = levels.clone();
         let csnap = CandleSnap {
             bars: bars.clone(),
             tf: Some(self.tf),
             px: px_now,
-            open: q.open,
-            prev: q.prev,
+            open: if flipped { 0.0 } else { q.open },
+            prev: if flipped { 0.0 } else { q.prev },
             lines: Vec::new(),
             levels: levels.clone(),
             hover_level: self.hl_c,
             hits: self.hits_c.clone(),
             bands,
-            quote: (self.tf.intraday() && q.bid > 0.0).then_some((q.bid, q.ask)),
+            quote: (!flipped && self.tf.intraday() && q.bid > 0.0).then_some((q.bid, q.ask)),
             pointer: self.ptr_c,
             legend: true,
             fills: fills.clone(),
@@ -452,7 +619,7 @@ impl Market {
             picked: self.picked_col,
             highlight: if self.cols_sel.is_some() { None } else { sel_span },
             draw_last: draw,
-            prev: q.prev,
+            prev: if flipped { 0.0 } else { q.prev },
             levels,
             hover_level: self.hl_p,
             hits: self.hits_p.clone(),
@@ -754,8 +921,17 @@ impl Market {
             body = body.child(loader);
         }
         let pnf_tools = if self.mode != Mode::Candles { Some(self.pnf_bar(cx)) } else { None };
-        let tools_row =
-            div().flex().flex_wrap().items_center().gap(px(12.)).pb(px(6.)).children(pnf_tools);
+        let flipped = self.orientation == super::Orientation::Flipped;
+        let informing = (self.mode != Mode::Candles && self.popts.analysis && !flipped)
+            .then(|| self.informing(cx));
+        let tools_row = div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap(px(12.))
+            .pb(px(6.))
+            .children(pnf_tools)
+            .children(informing);
         let title = match self.mode {
             Mode::Pnf => "Point & figure",
             Mode::Candles => "Price",

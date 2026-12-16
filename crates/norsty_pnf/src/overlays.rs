@@ -74,7 +74,12 @@ pub fn crossovers(chart: &Chart, fast: usize, slow: usize, average: Average) -> 
         if !(f[k].is_finite() && s[k].is_finite()) {
             continue;
         }
-        let now = f[k] > s[k];
+        // Equal averages have not crossed: the state stays, so neither side wins a tie.
+        let now = match f[k].partial_cmp(&s[k]) {
+            Some(std::cmp::Ordering::Greater) => true,
+            Some(std::cmp::Ordering::Less) => false,
+            Some(std::cmp::Ordering::Equal) | None => continue,
+        };
         if above.is_some_and(|a| a != now)
             && let Some(bar) = complete_at(chart, k)
         {
@@ -243,4 +248,46 @@ pub fn volume_at_price(
         *out.entry(level).or_insert(0.0) += volume[i];
     }
     out
+}
+
+/// The Price Level Activity histogram counting only boxes where the price traded (ch. 10, the
+/// effect of gaps): a box a gap skipped holds no activity. Clearer edges of the busy areas
+/// than [`price_activity`] on charts with small boxes.
+#[must_use]
+pub fn price_activity_traded(
+    chart: &Chart,
+    series: Series<'_>,
+    upto: usize,
+) -> BTreeMap<i64, usize> {
+    let gaps = crate::params::gaps(chart, series);
+    let mut out = BTreeMap::new();
+    for (k, col) in chart.columns.iter().enumerate() {
+        for (level, kind) in col.marks() {
+            let bar = if kind == col.kind { chart.fill_bar(k, level) } else { col.i0 };
+            let skipped = gaps.get(k).is_some_and(|g| g.levels.contains(&level));
+            if bar <= upto && !skipped {
+                *out.entry(level).or_insert(0) += 1;
+            }
+        }
+    }
+    out
+}
+
+/// How a parabolic switch reads against the main 45° line standing at its bar (ch. 10,
+/// combining parabolics with trend lines): a sell above a bullish support line only closes a
+/// long, a buy below a bearish resistance line only closes a short; with the line, or with no
+/// line standing, it reverses.
+#[must_use]
+pub fn switch_stance(
+    switch: &Switch,
+    mains: &[crate::trendlines::Line],
+) -> crate::trendlines::Stance {
+    use crate::trendlines::{Stance, Trend, main_at};
+    let trend = main_at(mains, switch.bar).map(|line| line.trend);
+    match (switch.side, trend) {
+        (Side::Sell, Some(Trend::Bull)) => Stance::CloseLong,
+        (Side::Buy, Some(Trend::Bear)) => Stance::CloseShort,
+        (Side::Sell, Some(Trend::Bear) | None) => Stance::OpenShort,
+        (Side::Buy, Some(Trend::Bull) | None) => Stance::OpenLong,
+    }
 }

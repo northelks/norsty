@@ -43,3 +43,13 @@ equal the whole chart's switches known by then.
 
 Drawing these on the chart is the Terminal's (P5). Which lengths and factors work on US
 stocks is a question for the event study (P4).
+
+## Gaps, the 1-box parabolic, parabolic with lines (B9)
+
+`price_activity_traded` counts only the boxes where the price traded, leaving out boxes a gap
+skipped (`params::gaps`), which the chapter finds gives the busy areas sharper edges on small
+boxes. `parabolic` takes the acceleration factor (`step`) and works on 1-box charts the same
+way; a larger factor switches more often. `switch_stance` reads a switch against the main
+45° line: a sell above a bullish support only closes a long, a buy below a bearish resistance
+only closes a short.
+

@@ -80,6 +80,7 @@ pub fn run<S: Strategy>(strategy: S, scenario: &Scenario) -> Result<Ran, String>
     let spec = strategy.chart();
     let bars = bars(scenario.tokens, spec.box_size, spec.reversal, scenario.arrival)?;
     let mut driver = Driver::new(strategy).map_err(|e| e.to_string())?.traced(Trace::On);
+    driver.prepare(&bars).map_err(|e| e.to_string())?;
     let decisions: Vec<Decision> = bars.iter().filter_map(|b| driver.bar(*b)).collect();
     Ok(Ran { bars, decisions, trace: driver.take_trace() })
 }

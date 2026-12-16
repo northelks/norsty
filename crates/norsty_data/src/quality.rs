@@ -408,3 +408,83 @@ pub fn latest(store: &crate::Store, data: &FsPath, now: i64) -> Value {
     }
     r
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::demo::{Spec, build};
+    use crate::pq::{Col, WriteOpts};
+
+    fn demo() -> (tempfile::TempDir, i64) {
+        let dir = tempfile::tempdir().unwrap();
+        let spec = Spec {
+            seed: 5,
+            start: Date::new(2024, 1, 2).unwrap(),
+            end: Date::new(2024, 3, 28).unwrap(),
+        };
+        build(dir.path(), &spec).unwrap();
+        // The evening after the last built day, New York time.
+        let evening = Date::new(2024, 3, 28)
+            .unwrap()
+            .at(21, 0, 0, 0)
+            .in_tz("America/New_York")
+            .unwrap()
+            .timestamp()
+            .as_second();
+        (dir, evening)
+    }
+
+    fn kinds(report: &Value) -> Vec<String> {
+        report["issues"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|i| i["kind"].as_str().map(str::to_owned))
+            .collect()
+    }
+
+    /// The synthetic market has no bad bars, unrecorded splits or missing days; a bar with
+    /// its high under its low is found, named by its symbol.
+    #[test]
+    fn a_bad_bar_is_found_on_a_clean_store() {
+        let (dir, now) = demo();
+        let store = crate::Store::open(dir.path()).unwrap();
+        let clean = check(&store, 40, now);
+        let found = kinds(&clean);
+        for kind in ["bad_bar", "missing_day", "missing_bar", "outlier"] {
+            assert!(!found.contains(&kind.to_owned()), "{kind} on the clean store: {clean}");
+        }
+        let daily = store.daily_path();
+        let mut frame = crate::pq::read(&daily, None, &[]).unwrap();
+        let (h, l) = (frame.f64s("h"), frame.f64s("l"));
+        let row = frame.len() - 1;
+        let mut broken = h;
+        broken[row] = l[row].map(|low| low - 1.0);
+        let at = frame.names.iter().position(|n| n == "h").unwrap();
+        frame.cols[at] = Col::F64(broken);
+        crate::pq::write(&daily, &frame, WriteOpts::default()).unwrap();
+        let report = check(&crate::Store::open(dir.path()).unwrap(), 40, now);
+        let bad: Vec<&Value> = report["issues"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|i| i["kind"] == "bad_bar")
+            .collect();
+        assert_eq!(bad.len(), 1, "{report}");
+        let symbol = frame.strs("symbol")[row].clone().unwrap();
+        assert_eq!(bad[0]["symbol"], symbol.as_str());
+        assert!(!headline(&report).is_empty());
+    }
+
+    /// A saved report reads back; a missing one is empty, with no headline.
+    #[test]
+    fn reports_save_and_load() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(load(dir.path()), json!({}));
+        assert!(headline(&load(dir.path())).is_empty());
+        let report = json!({"status": "ok", "issues": []});
+        save(&report, dir.path());
+        assert_eq!(load(dir.path()), report);
+        assert_eq!(headline(&report), "Data checks pass");
+    }
+}

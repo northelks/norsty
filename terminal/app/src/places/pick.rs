@@ -32,14 +32,15 @@ pub fn ticker_search(
     let hits: Vec<(String, String)> = if q.is_empty() {
         Vec::new()
     } else {
-        p.got(job)
-            .and_then(|v| v["items"].as_array())
-            .into_iter()
-            .flatten()
-            .filter_map(|a| {
-                Some((a["s"].as_str()?.to_string(), a["name"].as_str().unwrap_or("").to_string()))
+        p.read::<nt_data::proto::data::Assets>(job)
+            .map(|assets| {
+                assets
+                    .items
+                    .iter()
+                    .map(|a| (a.symbol.clone(), a.name.clone().unwrap_or_default()))
+                    .collect()
             })
-            .collect()
+            .unwrap_or_default()
     };
     // Enter takes the first hit, and only a hit.
     if p.strs.get("submitted_by").map(String::as_str) == Some(key) {

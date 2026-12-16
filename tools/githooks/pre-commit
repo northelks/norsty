@@ -1,7 +1,7 @@
 #!/bin/sh
 # Bump the version in every commit: the N of 0.1.0-mvp.N during the MVP (plan 2.14), else the patch (x.y.z+1). The version lives in [workspace.package]
-# of the root Cargo.toml (`norsty --version`); the Terminal (`terminal/`, its own
-# workspace) gets the same version at the end. Only the version lines change (Cargo.toml, and the workspace
+# of the root Cargo.toml (`norsty --version`); the Terminal's crates are members of the same
+# workspace and inherit it. Only the version lines change (Cargo.toml, and the workspace
 # crates in Cargo.lock: packages without a `source`, at the old version), in the index and
 # the working tree, so other unstaged edits of these files stay unstaged. A version already
 # raised by hand (index differs from HEAD) is kept.
@@ -57,4 +57,3 @@ sync() {
     return 0
 }
 sync Cargo.toml Cargo.lock
-sync terminal/Cargo.toml terminal/Cargo.lock

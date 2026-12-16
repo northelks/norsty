@@ -1,0 +1,9 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 55f7aa83f6d547c4cb38d850a67bd829779fca35c89f49e133fa810770ac7d65 # shrinks to steps = [(0, 1, 1, 0), (1, 1, 1, 0), (0, 1, 1, 0), (0, 1, 1, 0), (1, 1, 2, 0), (0, 1, 1, 0), (0, 1, 1, 0), (0, 1, 1, 0)], rev = 1, m = 2, fixed = false
+cc 7e4d6cc50de4930880e512c2f00dba49d24ed7bd572e544c85bd89e2afb52d91 # shrinks to steps = [(0, 1, 1, 0), (2, 1, 1, 0), (-1, 1, 1, 0), (-1, 2, 1, 0), (0, 1, 2, 0), (4, 1, 1, 0), (2, 2, 1, 0), (0, 1, 1, 0), (3, 2, 1, 0), (-3, 1, 1, 0), (-2, 1, 1, 0), (-3, 1, 1, 0), (4, 2, 1, 0), (-4, 1, 2, 0), (4, 1, 1, 0), (3, 1, 1, 0), (-3, 1, 1, 0), (-1, 1, 2, 0), (0, 1, 1, 0)], rev = 1, m = 2
+cc 47013bc2e2025281c1fe9c5fbe91ee8a1a9cdd9346d9be282dd19be0273d40f8 # shrinks to steps = [(0, 1, 1, 0), (0, 2, 2, 0), (0, 1, 1, 0), (0, 1, 1, 0), (0, 1, 1, 0)], rev = 1, m = 1, fixed = false

@@ -212,6 +212,16 @@ impl Ctx {
         self.rt.inner.world.bars(symbol, tf, self.rt.now()).map_err(SysError::World)
     }
 
+    /// `headlines`: headlines about `symbol` from the last `days` that were available by the
+    /// runtime's now, newest first. Needs the search capability; the text is untrusted.
+    pub async fn headlines(&self, symbol: &str, days: i64) -> Result<Vec<String>, SysError> {
+        self.work_point().await?;
+        self.require(Capability::Search)?;
+        let now = self.rt.now();
+        let since = now.saturating_sub(days.saturating_mul(86_400_000));
+        self.rt.inner.world.headlines(symbol, since, now).map_err(SysError::World)
+    }
+
     /// `send`: a message to another process's mailbox.
     pub async fn send(&self, to: Pid, message: serde_json::Value) -> Result<(), SysError> {
         self.point().await?;

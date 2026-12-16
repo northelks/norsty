@@ -92,7 +92,7 @@ pub fn notices(p: &mut Page, _w: &mut Window, cx: &mut Context<Page>) -> AnyElem
                     let c = match n.kind {
                         NoteKind::Approval | NoteKind::Risk => t::alert(),
                         NoteKind::Fill => t::acc_hi(),
-                        _ => t::acc(),
+                        NoteKind::Signal | NoteKind::System | NoteKind::Report => t::acc(),
                     };
                     let sym = n.symbol.clone();
                     let id = n.id;

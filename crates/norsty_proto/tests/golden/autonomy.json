@@ -1,0 +1,9 @@
+{
+ "switch": null,
+ "programs": [
+  "catapult-breakout@1",
+  "bear-trap@1",
+  "low-pole@1"
+ ],
+ "owners": null
+}

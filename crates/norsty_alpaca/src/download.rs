@@ -267,3 +267,92 @@ pub fn endpoint(s: &norsty_core::config::Settings) -> Result<Endpoint, String> {
         rpm: s.data_rpm,
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Mutex;
+
+    /// Answers recorded by the page token asked for; remembers every request.
+    struct Recorded {
+        pages: Vec<(Option<&'static str>, Value)>,
+        asked: Mutex<Vec<(String, Vec<(String, String)>)>>,
+    }
+
+    impl Fetch for Recorded {
+        fn get(&self, url: &str, params: &[(&str, String)]) -> Result<Value, FetchError> {
+            let params: Vec<(String, String)> =
+                params.iter().map(|(k, v)| ((*k).to_owned(), v.clone())).collect();
+            let token = params.iter().find(|(k, _)| k == "page_token").map(|(_, v)| v.clone());
+            self.asked.lock().unwrap().push((url.to_owned(), params));
+            self.pages
+                .iter()
+                .find(|(t, _)| t.map(str::to_owned) == token)
+                .map(|(_, page)| page.clone())
+                .ok_or_else(|| FetchError::Failed("no such page".into()))
+        }
+    }
+
+    fn source() -> AlpacaBars {
+        AlpacaBars {
+            data_url: "https://data.test/".into(),
+            trading_url: "https://trade.test".into(),
+        }
+    }
+
+    /// Bars of two pages, raw, many symbols a request, the page token followed to the end.
+    #[test]
+    fn bars_follow_the_page_token() {
+        let bar = |t: &str, c: f64| serde_json::json!({"t": t, "o": c, "h": c, "l": c, "c": c, "v": 10.0, "n": 3, "vw": c});
+        let http = Recorded {
+            pages: vec![
+                (
+                    None,
+                    serde_json::json!({"bars": {"AAPL": [bar("2024-01-02T05:00:00Z", 1.0)], "MSFT": [bar("2024-01-02T05:00:00Z", 2.0)]}, "next_page_token": "p2"}),
+                ),
+                (
+                    Some("p2"),
+                    serde_json::json!({"bars": {"AAPL": [bar("2024-01-03T05:00:00Z", 3.0)]}, "next_page_token": null}),
+                ),
+            ],
+            asked: Mutex::new(Vec::new()),
+        };
+        let symbols = vec!["AAPL".to_owned(), "MSFT".to_owned()];
+        let rows =
+            source().bar_rows(&http, &symbols, "1d", "2024-01-01", "2024-01-31", "iex").unwrap();
+        assert_eq!(rows.len(), 3);
+        assert_eq!(rows.iter().filter(|r| r.symbol == "AAPL").count(), 2);
+        assert_eq!(rows[0].n, Some(3));
+        let asked = http.asked.lock().unwrap();
+        assert_eq!(asked.len(), 2);
+        assert_eq!(asked[0].0, "https://data.test/v2/stocks/bars");
+        let param =
+            |i: usize, k: &str| asked[i].1.iter().find(|(n, _)| n == k).map(|(_, v)| v.clone());
+        assert_eq!(param(0, "symbols").as_deref(), Some("AAPL,MSFT"));
+        assert_eq!(param(0, "timeframe").as_deref(), Some("1Day"));
+        assert_eq!(param(0, "adjustment").as_deref(), Some("raw"));
+        assert_eq!(param(1, "page_token").as_deref(), Some("p2"));
+    }
+
+    /// An answer that is not an object is an error, not an empty download.
+    #[test]
+    fn a_strange_answer_is_an_error() {
+        let http = Recorded {
+            pages: vec![(None, serde_json::json!([1, 2]))],
+            asked: Mutex::new(Vec::new()),
+        };
+        assert!(source().bar_rows(&http, &["AAPL".to_owned()], "1m", "a", "b", "iex").is_err());
+    }
+
+    /// No keys, no endpoint.
+    #[test]
+    fn the_endpoint_needs_keys() {
+        let empty = || secrecy::SecretString::from(String::new());
+        let mut settings = norsty_core::config::Settings::load();
+        settings.alpaca_key_id = empty();
+        settings.alpaca_secret = empty();
+        settings.alpaca_paper_key_id = empty();
+        settings.alpaca_paper_secret = empty();
+        assert!(endpoint(&settings).is_err());
+    }
+}

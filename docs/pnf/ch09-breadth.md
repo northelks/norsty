@@ -41,3 +41,14 @@ Percent, Bullish Trend Percent, zones and crossings.
 Running it over S&P 500 members with the member history, and the breadth panel, are P4
 and P5. The member history needs a source we have not chosen yet (Alpaca has no index
 membership).
+
+## Sensitivity, its own chart, divergence, survivorship (B8)
+
+`Constituent::drawn` draws a member on the chapter's terms (3-box, log scale) with the box
+the line is to have: a smaller box reverses members' signals more often and the line moves
+quicker. `breadth::chart` draws a line as a P&F chart of its own, a points box on the 0..100
+scale. `divergences` warns when the index makes a new high (low) over a window while the
+line, in the 30 to 70 area, stays below (above) where it stood at the index's previous one.
+Every line carries its `Survivorship`: ours is `Biased`, our own universe chosen as it is
+now (the user's decision, 2026-12-15: no source of membership history).
+

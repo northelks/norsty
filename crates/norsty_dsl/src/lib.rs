@@ -28,9 +28,12 @@
 
 pub mod ast;
 pub mod check;
+pub mod explain;
 pub mod format;
 pub mod highlight;
+pub mod identity;
 pub mod interp;
+pub mod lint;
 pub mod syntax;
 
 pub use ast::Program;
@@ -43,6 +46,9 @@ pub const GRAMMAR: &str = include_str!("../grammar.lark");
 
 /// A program that checks, for a writing agent's prompt.
 pub const EXAMPLE: &str = include_str!("../tests/golden/pnf-trend.nrs");
+
+/// A program with the exits and filters of v1 (plan N2), for the prompt as well.
+pub const EXAMPLE_V1: &str = include_str!("../tests/golden/count-exits.nrs");
 
 fn syntax_error(e: syntax::SyntaxError) -> Diagnostic {
     Diagnostic { span: e.span, message: e.message, expected: None, hint: None }

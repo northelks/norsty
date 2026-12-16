@@ -1,5 +1,5 @@
 //! Norsty Terminal in Rust on GPUI: the SDK's strategy lab over the user's Alpaca paper
-//! account (market data through `norsty feed`, the local store through `norsty data`).
+//! account (market data and the local store through `norsty serve`).
 //! The Terminal itself sends no order: orders come from strategies only.
 //!
 //! Flags: `--page <place>` opens a place at start, `--shot <file.png>` captures the window
@@ -7,6 +7,14 @@
 //! the splash, `--control <port>` opens the control port for end-to-end checks
 //! (`control.rs`), `--run <file>` opens the Lab on a strategy (`norsty view` starts the
 //! Terminal so).
+
+// The root workspace's lints, relaxed where GPUI's own idioms trip them.
+#![expect(
+    clippy::needless_pass_by_ref_mut,
+    clippy::used_underscore_binding,
+    clippy::unused_self,
+    reason = "GPUI listeners and render helpers take `&mut Window` and `&mut Context` by convention; GPUI keeps a running task alive in a `_task` field that is only replaced or dropped; GPUI action handlers are methods with a fixed signature"
+)]
 
 mod cmds;
 mod control;

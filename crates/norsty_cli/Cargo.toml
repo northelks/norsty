@@ -22,6 +22,7 @@ clap.workspace = true
 jiff.workspace = true
 norsty_agents.workspace = true
 norsty_alpaca.workspace = true
+norsty_api.workspace = true
 norsty_backtest.workspace = true
 norsty_charts.workspace = true
 norsty_core.workspace = true
@@ -34,6 +35,7 @@ norsty_lfn.workspace = true
 norsty_local.workspace = true
 norsty_orders.workspace = true
 norsty_pnf.workspace = true
+norsty_proto.workspace = true
 norsty_runtime.workspace = true
 norsty_search.workspace = true
 norsty_sim.workspace = true
@@ -43,8 +45,8 @@ norsty_strategies.workspace = true
 reqwest = { workspace = true, features = ["blocking"] }
 serde_json.workspace = true
 regex.workspace = true
+schemars = "1"
 parking_lot.workspace = true
-rusqlite.workspace = true
 tokio.workspace = true
 
 [dev-dependencies]

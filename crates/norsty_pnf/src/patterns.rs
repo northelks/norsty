@@ -117,6 +117,16 @@ pub struct Event {
     pub resistance_left: Option<usize>,
 }
 
+impl Event {
+    /// A minor signal inside a bigger pattern (ch. 3, when to ignore a signal): looking left,
+    /// an earlier column of its kind still reaches its level, so the level is still defended.
+    /// The signal that clears everything to its left is the one to take.
+    #[must_use]
+    pub const fn is_minor(&self) -> bool {
+        self.resistance_left.is_some()
+    }
+}
+
 /// What the readers of the chapter may tune; the defaults follow the book.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct Rules {
@@ -183,6 +193,308 @@ pub fn find(chart: &Chart, rules: &Rules) -> Vec<Event> {
     };
     events.sort_by_key(|e| (e.bar, e.column, order(e.pattern)));
     events
+}
+
+/// How far left [`control`] looks for the fight over a level when no earlier column of the
+/// breakout's kind had reached it.
+pub const CONTROL_LOOKBACK: usize = 20;
+
+/// How a breakout's level was fought over before it broke (ch. 3, control and its
+/// reassertion): the more often one side was forced back at the level, the more the
+/// breakout means. Read from the columns and signals before the breakout only.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Control {
+    /// Earlier columns of the breakout's kind that stopped one box short of the trigger:
+    /// the times the level held (two for a triple top).
+    pub held: usize,
+    /// Columns of the breakout's kind that turned back further short: the other side in
+    /// control for a while.
+    pub fell_short: usize,
+    /// The other side gave a basic signal inside the pattern before this breakout: control
+    /// taken, then won back.
+    pub reasserted: bool,
+    /// Columns the fight took: from the last earlier column of the breakout's kind that had
+    /// reached the level (at most [`CONTROL_LOOKBACK`]) to the breakout's column.
+    pub width: usize,
+}
+
+/// The kind of the marks a signal of `side` is made of: on a 1-box chart the breakout may be
+/// the lone mark of a one-step-back column of the other kind.
+const fn side_kind(side: Side) -> Kind {
+    match side {
+        Side::Buy => Kind::X,
+        Side::Sell => Kind::O,
+    }
+}
+
+/// The first column of the fight over `event`'s level: after the last earlier column of its
+/// kind that had reached the level, at most [`CONTROL_LOOKBACK`] back.
+fn fight_start(chart: &Chart, event: &Event) -> usize {
+    let kind = side_kind(event.side);
+    let earliest = event.column.saturating_sub(CONTROL_LOOKBACK);
+    (earliest..event.column)
+        .rev()
+        .find(|&j| {
+            let column = &chart.columns[j];
+            column.kind == kind && !beyond(kind, event.level, edge(column))
+        })
+        .map_or(earliest, |j| j + 1)
+}
+
+/// Where the activity of a congestion sits (ch. 3, congestion analysis): many marks low in
+/// the range are buyers taking every dip (accumulation), many high are sellers taking every
+/// rise (distribution).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Lean {
+    Accumulation,
+    Distribution,
+    Neither,
+}
+
+/// A congestion: columns `first..=last`, their range, the marks on each row and where most of
+/// them sit.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Congestion {
+    pub first: usize,
+    pub last: usize,
+    pub lo: i64,
+    pub hi: i64,
+    /// Marks (Xs and Os) on each level of the range.
+    pub rows: std::collections::BTreeMap<i64, usize>,
+    /// The level with most marks, the lowest of equals.
+    pub busiest: i64,
+    /// The mean level of the marks, as a share of the range from its low (0) to its high (1).
+    pub centre: f64,
+    /// Accumulation when the centre is in the lower third, distribution in the upper third.
+    pub lean: Lean,
+}
+
+/// The congestion of columns `first..=last` (a range the caller found).
+#[must_use]
+pub fn congestion(chart: &Chart, first: usize, last: usize) -> Congestion {
+    let columns = &chart.columns[first..=last];
+    let lo = columns.iter().map(|c| c.lo).min().unwrap_or(0);
+    let hi = columns.iter().map(|c| c.hi).max().unwrap_or(0);
+    let mut rows = std::collections::BTreeMap::new();
+    for column in columns {
+        for level in column.lo..=column.hi {
+            *rows.entry(level).or_insert(0usize) += 1;
+        }
+    }
+    let busiest = rows.iter().max_by_key(|(level, n)| (**n, -**level)).map_or(lo, |(l, _)| *l);
+    let marks: usize = rows.values().sum();
+    let weighted: f64 = rows.iter().map(|(level, n)| (*level - lo) as f64 * *n as f64).sum();
+    let centre =
+        if hi > lo && marks > 0 { weighted / marks as f64 / (hi - lo) as f64 } else { 0.5 };
+    let lean = if centre < 1.0 / 3.0 {
+        Lean::Accumulation
+    } else if centre > 2.0 / 3.0 {
+        Lean::Distribution
+    } else {
+        Lean::Neither
+    };
+    Congestion { first, last, lo, hi, rows, busiest, centre, lean }
+}
+
+/// The congestion a basic signal broke out of: the columns of the fight over its level
+/// ([`control`]) but the first, which is the move into it from the last column that had
+/// reached the level; `None` when nothing is left.
+#[must_use]
+pub fn congestion_before(chart: &Chart, event: &Event) -> Option<Congestion> {
+    let first = fight_start(chart, event) + 1;
+    (event.column > first).then(|| congestion(chart, first, event.column - 1))
+}
+
+/// Double, triple and multiple tops and bottoms and semi-catapults: the signals everything
+/// else is read around.
+#[must_use]
+pub const fn is_basic(pattern: Pattern) -> bool {
+    matches!(
+        pattern,
+        Pattern::Double | Pattern::Triple | Pattern::Multiple { .. } | Pattern::SemiCatapult { .. }
+    )
+}
+
+/// The fewest columns a fulcrum's congestion holds: the chapter asks for substantial
+/// sideways activity.
+pub const FULCRUM_MIN_COLUMNS: usize = 6;
+
+/// A fulcrum (ch. 3): a reversal out of a long congestion. A fulcrum bottom is a move down
+/// into a congestion of short columns whose lows are tested again, broken out of by a buy
+/// above the congestion's high (the full catapult); a top is its mirror. Our rules for the
+/// chapter's judgement: at least [`FULCRUM_MIN_COLUMNS`] columns; the move in at least twice
+/// the congestion's mean column; two or more columns back to within a box of the low (the
+/// high for a top); activity not leaning the wrong way.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Fulcrum {
+    /// The breakout that completed it.
+    pub catapult: Event,
+    pub congestion: Congestion,
+    /// The bar of the next signal its way, before any against it: the reversal goes on.
+    pub confirmed: Option<usize>,
+    /// The bar of a signal the other way beyond the congestion's far end (its low for a
+    /// bottom): the fulcrum failed.
+    pub failed: Option<usize>,
+}
+
+/// The fulcrums of `chart`, bottoms and tops, in the order their catapults came.
+#[must_use]
+pub fn fulcrums(chart: &Chart, events: &[Event]) -> Vec<Fulcrum> {
+    let mut out = Vec::new();
+    for event in events.iter().filter(|e| is_basic(e.pattern)) {
+        let Some(congestion) = congestion_before(chart, event) else { continue };
+        // A later breakout out of the same base (in its catapult's column or past it) is
+        // that fulcrum's follow-through, not another.
+        let same_base =
+            |f: &Fulcrum| f.catapult.side == event.side && congestion.first <= f.catapult.column;
+        if out.iter().any(same_base) {
+            continue;
+        }
+        let kind = side_kind(event.side);
+        let columns = &chart.columns[congestion.first..=congestion.last];
+        if columns.len() < FULCRUM_MIN_COLUMNS {
+            continue;
+        }
+        let mean = columns.iter().map(|c| c.size() as f64).sum::<f64>() / columns.len() as f64;
+        let move_in = chart.columns[congestion.first - 1].size() as f64;
+        let (floor, wrong_lean) = match event.side {
+            Side::Buy => (congestion.lo, Lean::Distribution),
+            Side::Sell => (congestion.hi, Lean::Accumulation),
+        };
+        let tests =
+            columns.iter().filter(|c| c.kind != kind && (edge(c) - floor).abs() <= 1).count();
+        let clears = beyond(
+            kind,
+            event.level,
+            match event.side {
+                Side::Buy => congestion.hi,
+                Side::Sell => congestion.lo,
+            },
+        );
+        if move_in < 2.0 * mean || tests < 2 || congestion.lean == wrong_lean || !clears {
+            continue;
+        }
+        let later = events.iter().filter(|e| e.bar > event.bar && is_basic(e.pattern));
+        let mut confirmed = None;
+        let mut failed = None;
+        let mut against = false;
+        for e in later {
+            if e.side == event.side {
+                if !against && confirmed.is_none() {
+                    confirmed = Some(e.bar);
+                }
+            } else {
+                against = true;
+                if failed.is_none() && beyond(side_kind(e.side), e.level, floor) {
+                    failed = Some(e.bar);
+                }
+            }
+        }
+        out.push(Fulcrum { catapult: *event, congestion, confirmed, failed });
+    }
+    out
+}
+
+/// A trap as a trade (ch. 3): its first signal is taken, as every signal is, and the
+/// opposite signal that springs the trap closes it.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct TrapTrade {
+    /// The signal the trap caught.
+    pub trapped: Event,
+    /// The opposite signal that closed it (the trap's own event).
+    pub closed_by: Event,
+    /// Boxes lost: the depth of the pattern between the two signals' trigger levels.
+    pub lost_boxes: i64,
+}
+
+/// The trades of the chart's traps and broadening patterns, in the order they closed.
+#[must_use]
+pub fn trap_trades(events: &[Event]) -> Vec<TrapTrade> {
+    events
+        .iter()
+        .filter(|e| matches!(e.pattern, Pattern::Trap | Pattern::Broadening))
+        .filter_map(|closed_by| {
+            let trapped = events.iter().rfind(|e| {
+                is_basic(e.pattern) && e.side != closed_by.side && e.bar <= closed_by.bar
+            })?;
+            Some(TrapTrade {
+                trapped: *trapped,
+                closed_by: *closed_by,
+                lost_boxes: (trapped.level - closed_by.level).abs(),
+            })
+        })
+        .collect()
+}
+
+/// A pole's early action as a trade (ch. 3): taken when the column back passes half of the
+/// pole (the pole's event), at risk of one reversal against it.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct PoleTrade {
+    pub pole: Event,
+    /// The level taken at: the pole's event.
+    pub entry: i64,
+    /// One reversal back from the entry: the column back turning there cancels the pole.
+    pub stop: i64,
+    /// The bar of a basic signal the pole's way in the column back: the pole completed.
+    pub confirmed: Option<usize>,
+    /// The bar the column back gave way to the next column without that signal.
+    pub cancelled: Option<usize>,
+}
+
+/// The early-action trades of the chart's poles.
+#[must_use]
+pub fn pole_trades(chart: &Chart, events: &[Event]) -> Vec<PoleTrade> {
+    events
+        .iter()
+        .filter(|e| matches!(e.pattern, Pattern::Pole { .. }))
+        .map(|pole| {
+            let stop = match pole.side {
+                Side::Sell => pole.level + chart.reversal,
+                Side::Buy => pole.level - chart.reversal,
+            };
+            let confirmed = events
+                .iter()
+                .find(|e| {
+                    is_basic(e.pattern)
+                        && e.side == pole.side
+                        && e.column == pole.column
+                        && e.bar >= pole.bar
+                })
+                .map(|e| e.bar);
+            let cancelled = confirmed
+                .is_none()
+                .then(|| chart.columns.get(pole.column + 1).map(|next| next.i0))
+                .flatten();
+            PoleTrade { pole: *pole, entry: pole.level, stop, confirmed, cancelled }
+        })
+        .collect()
+}
+
+/// The fight over the level of `event`, a basic signal, before it broke; `events` are the
+/// chart's events.
+#[must_use]
+pub fn control(chart: &Chart, events: &[Event], event: &Event) -> Control {
+    let kind = side_kind(event.side);
+    let level = event.level;
+    let start = fight_start(chart, event);
+    let fought = &chart.columns[start..event.column];
+    let short_by = |column: &Column| match kind {
+        Kind::X => level - column.hi,
+        Kind::O => column.lo - level,
+    };
+    let same: Vec<i64> = fought.iter().filter(|c| c.kind == kind).map(short_by).collect();
+    let reasserted = events.iter().any(|e| {
+        e.side != event.side
+            && e.bar < event.bar
+            && (start..event.column).contains(&e.column)
+            && is_basic(e.pattern)
+    });
+    Control {
+        held: same.iter().filter(|&&by| by == 1).count(),
+        fell_short: same.iter().filter(|&&by| by > 1).count(),
+        reasserted,
+        width: event.column - start,
+    }
 }
 
 /// A stable order for events of the same bar and column.
@@ -501,7 +813,15 @@ fn semi_catapults(chart: &Chart) -> Vec<Event> {
             }
         })
         .collect();
-    events.sort_by_key(|e| (e.bar, e.column, e.level));
+    // Within a bar, in the order the column filled its boxes: up for X, down for O.
+    events.sort_by_key(|e| {
+        let col = cols[e.column];
+        let filled = match e.side {
+            Side::Buy => e.level - col.lo,
+            Side::Sell => col.hi - e.level,
+        };
+        (e.bar, e.column, filled)
+    });
     let mut last: Option<Side> = None;
     for e in &mut events {
         e.context = Some(match last {

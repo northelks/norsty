@@ -33,6 +33,40 @@ pub struct Trial {
     /// deflated Sharpe counts a strategy's whole line of versions as one family.
     #[serde(default)]
     pub lineage: Option<String>,
+    /// What the variant does, apart from how it is written (a program's
+    /// `norsty_dsl::identity`): trials of one identity count once.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub identity: Option<String>,
+    /// The nearest earlier program of another family by its rules (plan Q2), when it is
+    /// near enough to be the same idea under another name: the ledger sees it, the count of
+    /// tries is left as it is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub near: Option<Near>,
+}
+
+/// An earlier program close to a trial's by its rules.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Near {
+    /// `name@version`.
+    pub program: String,
+    /// `norsty_dsl::identity::distance`: 0 the same rules, 1 nothing in common.
+    pub distance: f64,
+}
+
+/// One trial per identity, the latest; trials without one all stay. A program resubmitted
+/// with its rules reordered or its version raised is not a new try.
+#[must_use]
+pub fn one_per_identity<'a>(trials: impl IntoIterator<Item = &'a Trial>) -> Vec<&'a Trial> {
+    let all: Vec<&Trial> = trials.into_iter().collect();
+    all.iter()
+        .enumerate()
+        .filter(|(i, t)| {
+            t.identity.as_ref().is_none_or(|id| {
+                !all[i + 1..].iter().any(|later| later.identity.as_ref() == Some(id))
+            })
+        })
+        .map(|(_, t)| *t)
+        .collect()
 }
 
 fn history() -> String {
@@ -138,18 +172,20 @@ pub fn equity_returns(equity: &[f64], cash: f64) -> Vec<f64> {
 
 pub use crate::stats::sharpe;
 
-/// Appends trials to the ledger at `path`.
+/// Appends trials to the ledger at `path`, in one write: several writers at once (the CLI,
+/// the Terminal, agents) each add whole lines, none cut into another's.
 pub fn append(path: &Path, trials: &[Trial]) -> Result<(), LedgerError> {
+    let mut lines = String::new();
+    for trial in trials {
+        lines.push_str(&serde_json::to_string(trial).map_err(|e| LedgerError(e.to_string()))?);
+        lines.push('\n');
+    }
     let mut file = std::fs::OpenOptions::new()
         .create(true)
         .append(true)
         .open(path)
         .map_err(|e| LedgerError(e.to_string()))?;
-    for trial in trials {
-        let line = serde_json::to_string(trial).map_err(|e| LedgerError(e.to_string()))?;
-        writeln!(file, "{line}").map_err(|e| LedgerError(e.to_string()))?;
-    }
-    Ok(())
+    file.write_all(lines.as_bytes()).map_err(|e| LedgerError(e.to_string()))
 }
 
 /// Every trial in the ledger; a missing file is an empty ledger.

@@ -66,3 +66,19 @@ column's end.
 
 The other 1-box width methods, the De Villiers and Taylor 3-box row count, and judging
 trend strength from counts met or negated are for the event study (P4).
+
+## Reading counts (B4)
+
+- `one_box_by(chart, events, rule)`: the chapter's four rows for a 1-box count: the busiest
+  (the default), the middle of the pattern, the row the breakout crosses, the row where the
+  breakout column starts; their targets come out close, as the chapter finds.
+- `de_villiers_taylor(chart, events)`: on charts of a reversal of two or more, the busiest row
+  across the congestion a basic breakout left, its width times the reversal. Kept out of
+  `find`, as the chapter keeps it out of use.
+- `opposing_at`: the counts open on each side at a bar. `trend_counts`: for a trend, counts
+  its way achieved and counts against it negated (reinforcing), counts against it achieved
+  and counts its way negated or cancelled before activation (weakening). `unfulfilled_at`:
+  counts of a side not achieved by a bar. `record_at`: met, negated and open by a bar, the
+  instrument's record as a counter. All read stages known by the bar only.
+- `reward_to_risk` is symmetric, so a short reads as the mirrored long.
+

@@ -12,6 +12,8 @@
 //!   index with changing members; zones and crossings of 30, 50, 70.
 //! - [`sequence`]: the chart as a token string (`X7> O3< X5=`), decodable back
 //!   into its columns; letters for searches and next-column odds.
+//! - [`flip`] (ch. 6): a chart flipped upside down and the mirror of every fact, the
+//!   metamorphic test that no rule favours one side.
 //! - [`counts`] (ch. 5): vertical, horizontal and 1-box counts with their establishment,
 //!   activation, achievement and negation; risk:reward, clusters, Fibonacci retracements.
 //! - [`patterns`] (ch. 3): double, triple and multiple tops and bottoms, triangles,
@@ -20,8 +22,6 @@
 //!   touches, breaks and their confirmation, signals read against the line, shakeouts.
 //! - [`indicators`] (ch. 7): normalised relative strength, OBV, momentum and P&F charts of
 //!   any indicator line on the price series' bars.
-//! - [`optimise`] (ch. 8): the chapter's grid and trade rules on one series, ranked by
-//!   profit after costs, and re-optimised on overlapping windows.
 //! - [`overlays`] (ch. 10): column averages, Bollinger bands and squeezes, the parabolic on
 //!   columns as a trend switch for P&F signals, price and volume activity histograms.
 //! - [`stops`], [`params`] (ch. 6): signal, trailing (percent, ATR, centre breach) and
@@ -39,8 +39,10 @@ pub mod adjust;
 pub mod breadth;
 pub mod construction;
 pub mod counts;
+pub mod facts;
+pub mod flip;
+pub mod horizons;
 pub mod indicators;
-pub mod optimise;
 pub mod overlays;
 pub mod params;
 pub mod patterns;

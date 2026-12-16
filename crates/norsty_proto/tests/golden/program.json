@@ -1,0 +1,115 @@
+{
+ "program": {
+  "name": "catapult-breakout",
+  "version": 1,
+  "source": "(strategy \"catapult-breakout\"\n  (version 1)\n  (chart (box-pct 1.0) (reversal 3) (method close))\n  (entry long\n    (on-signal buy (pattern triple))\n    (when (above-trend-line)))\n  (exit\n    (on-signal sell (pattern double triple)))\n  (stop\n    (initial (- (low (col O -1)) (boxes 1)))\n    (trail (on-column X) (low (col X -1))))\n  (risk (max-risk-pct 0.5) (max-positions 3)))\n",
+  "author": "writer:qwen3-8b-q4km",
+  "thesis": "After a triple top breakout, the pullback that holds and the second breakout (a catapult) is a stronger buy than the first breakout. Go long on a catapult buy signal while the price is above the bullish support line. Exit on a double or triple bottom sell. The initial stop is one box under the low of the last O column; trail it under each new O column.",
+  "parent": null,
+  "created_ms": 1785729600020
+ },
+ "pieces": [
+  [
+   "paren",
+   "("
+  ],
+  [
+   "block",
+   "strategy"
+  ],
+  [
+   "space",
+   " "
+  ]
+ ],
+ "check": {
+  "ok": true,
+  "blocks": [
+   "entry-when",
+   "exit-1",
+   "trail"
+  ]
+ },
+ "gates": [
+  {
+   "gate": "checker",
+   "outcome": "passed",
+   "at_ms": 1785729600020,
+   "details": {
+    "program": "catapult-breakout@1"
+   }
+  },
+  {
+   "gate": "scenarios",
+   "outcome": "passed",
+   "at_ms": 1785729600020,
+   "details": {
+    "failures": []
+   }
+  },
+  {
+   "gate": "simulation",
+   "outcome": "passed",
+   "at_ms": 1785729600020,
+   "details": {
+    "measure": {
+     "symbols": 58,
+     "days": 2013,
+     "trades": 136,
+     "sharpe": 0.022179653767626716,
+     "total_return": 0.001890177611419741,
+     "max_drawdown": 0.001961550191665218,
+     "spy_max_drawdown": 0.2742664742664743
+    },
+    "family_tries": 1,
+    "luck_sharpe": 0.0,
+    "deflated": 0.022179653767626716
+   }
+  }
+ ],
+ "versions": [
+  {
+   "version": 1,
+   "author": "writer:qwen3-8b-q4km",
+   "created_ms": 1785729600020
+  }
+ ],
+ "diff": null,
+ "fired": [
+  {
+   "date": "2025-05-08",
+   "notes": [
+    "stop: the low 164.1600 reached the stop 164.7649"
+   ],
+   "target": 0.0
+  },
+  {
+   "date": "2025-05-06",
+   "notes": [
+    "trail: stop 158.3358 → 164.7649 on a new X column"
+   ],
+   "target": null
+  },
+  {
+   "date": "2025-04-28",
+   "notes": [
+    "entry: on Buy Triple at level 515; stop 158.3358 (8.23% below), size 0.0608"
+   ],
+   "target": 0.06077503372939844
+  },
+  {
+   "date": "2024-04-23",
+   "notes": [
+    "stop: the low 131.2500 reached the stop 132.3715"
+   ],
+   "target": 0.0
+  },
+  {
+   "date": "2024-04-12",
+   "notes": [
+    "entry: on Buy Triple at level 500; stop 132.3715 (12.10% below), size 0.0413"
+   ],
+   "target": 0.041308964907765984
+  }
+ ]
+}

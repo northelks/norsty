@@ -9,10 +9,13 @@ use proptest::prelude::*;
 
 const PNF_TREND: &str = include_str!("golden/pnf-trend.nrs");
 const CATAPULT_TRAIL: &str = include_str!("golden/catapult-trail.nrs");
+const COUNT_EXITS: &str = include_str!("golden/count-exits.nrs");
+const BOOK_FACTS: &str = include_str!("golden/book-facts.nrs");
+const TWO_CHARTS: &str = include_str!("golden/two-charts.nrs");
 
 #[test]
 fn golden_programs_check_and_are_canonical() {
-    for text in [PNF_TREND, CATAPULT_TRAIL] {
+    for text in [PNF_TREND, CATAPULT_TRAIL, COUNT_EXITS, BOOK_FACTS, TWO_CHARTS] {
         let program = parse(text).unwrap_or_else(|e| panic!("{}", render(text, &e)));
         assert!(!program.name.is_empty());
         let again = canonical(text).unwrap();
@@ -174,7 +177,7 @@ proptest! {
     fn no_look_ahead(steps in prop::collection::vec(-8i8..=8, 50..400), cut in 10usize..50) {
         let bars = walk(&steps);
         let k = bars.len() - cut;
-        for text in [PNF_TREND, CATAPULT_TRAIL] {
+        for text in [PNF_TREND, CATAPULT_TRAIL, COUNT_EXITS, BOOK_FACTS, TWO_CHARTS] {
             let whole = run(compile(text).unwrap(), &bars).unwrap();
             let prefix = run(compile(text).unwrap(), &bars[..k]).unwrap();
             let early: Vec<_> = whole.iter().filter(|d| d.bar < k).copied().collect();
@@ -187,7 +190,7 @@ proptest! {
     #[test]
     fn limits_hold(steps in prop::collection::vec(-8i8..=8, 50..400)) {
         let bars = walk(&steps);
-        for text in [PNF_TREND, CATAPULT_TRAIL] {
+        for text in [PNF_TREND, CATAPULT_TRAIL, COUNT_EXITS, BOOK_FACTS, TWO_CHARTS] {
             let decisions = run(compile(text).unwrap(), &bars).unwrap();
             let mut position = 0.0;
             for d in decisions {

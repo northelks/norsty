@@ -1,0 +1,28 @@
+{
+ "strategy": "pnf_trend",
+ "symbol": "AAPL",
+ "from": 1765342800,
+ "to": 1796706000,
+ "slack_days": 3,
+ "sim": [
+  {
+   "t": 1765774800,
+   "target": 0.04519818700669255,
+   "matched": false
+  },
+  {
+   "t": 1772773200,
+   "target": 0.0,
+   "matched": false
+  },
+  {
+   "t": 1784606400,
+   "target": 0.0955974322715744,
+   "matched": false
+  }
+ ],
+ "shadow": [],
+ "paper": [],
+ "paper_note": "paper orders not read: no Alpaca keys",
+ "live_started": null
+}

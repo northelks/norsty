@@ -1,0 +1,19 @@
+; Long on a major basic buy whose level held at least once, when the parabolic stands up,
+; the strongest line is touched, or the chart's counts have been met half the time.
+(strategy "book-facts"
+  (version 1)
+  (chart (box-pct 1.0) (reversal 3) (method close))
+  (entry long
+    (on-signal buy (pattern double triple multiple))
+    (when
+      (and
+        (major)
+        (level-held 1)
+        (or (parabolic-up) (line-strength 2) (counter-hit-rate 0.5)))))
+  (exit
+    (on-signal sell (pattern double triple multiple)))
+  (exit
+    (after-columns 10))
+  (stop
+    (initial (- (low (col O -1)) (boxes 1))))
+  (risk (max-risk-pct 0.5) (max-positions 3)))

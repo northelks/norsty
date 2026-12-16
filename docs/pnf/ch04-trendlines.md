@@ -53,3 +53,14 @@ that a line drawn before bar `n` is the same, with the same break, on the chart 
 
 Subjective lines belong to the Terminal (drawn by hand). Clusters of internals as a strength
 score, and the depth rule for unconfirmed breaks, wait for the event study (P4).
+
+## Strength (B3)
+
+`strength(chart, line, others, bar)`: a line's strength as known at a bar: reactions of its
+anchor kind, complete by then and before the line broke, that came back to the box next to
+it (touches) or stopped one box short (near touches), and the other lines standing within
+two boxes of it in the current column (a cluster). `strongest_at` ranks the lines standing
+at a bar by a touch counting twice a near touch or a neighbour, so an internal line touched
+often can outrank an untouched main line, as the chapter says it may; the main line wins a
+tie. A property test holds the strength at a bar equal on the whole chart and on its prefix.
+

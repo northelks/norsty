@@ -1,0 +1,28 @@
+{
+ "symbol": "EXMP",
+ "items": [
+  {
+   "id": 1,
+   "t": 1785729600,
+   "headline": "An example headline",
+   "summary": "",
+   "source": "example",
+   "url": "https://example.invalid/news/1",
+   "symbols": [
+    "EXMP"
+   ],
+   "author": ""
+  },
+  {
+   "id": 2,
+   "t": 1785643200,
+   "headline": "Another example",
+   "summary": null,
+   "source": null,
+   "url": null,
+   "symbols": null,
+   "author": null
+  }
+ ],
+ "error": null
+}

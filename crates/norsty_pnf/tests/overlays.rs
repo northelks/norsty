@@ -125,3 +125,49 @@ proptest::proptest! {
         );
     }
 }
+
+/// A gap of several boxes in one bar adds marks no price traded; the traded histogram leaves
+/// them out.
+#[test]
+fn gaps_are_left_out_of_traded_activity() {
+    use norsty_pnf::overlays::{price_activity, price_activity_traded};
+    let closes = [10.0, 11.0, 12.0, 18.0, 17.0, 14.0];
+    let series = Series { close: &closes, high: None, low: None, open: None };
+    let chart = build(series, 1.0, 1, Method::Close, ScaleKind::Fixed).unwrap();
+    let last = closes.len() - 1;
+    let all = price_activity(&chart, last);
+    let traded = price_activity_traded(&chart, series, last);
+    // 13..17 were filled by the jump from 12 to 18 on the way up: in the plain histogram,
+    // not in the traded one (the way down traded 17 and passed 15, 16 in one bar).
+    assert!(all.get(&15).copied().unwrap_or(0) > traded.get(&15).copied().unwrap_or(0));
+    assert_eq!(traded.get(&11), all.get(&11));
+}
+
+/// The parabolic works the same on 1-box charts; a larger acceleration factor switches more
+/// often.
+#[test]
+fn the_parabolic_on_one_box_charts_and_its_factor() {
+    use norsty_pnf::overlays::parabolic;
+    let closes: Vec<f64> = (0..600u32)
+        .map(|i| 100.0 + 15.0 * (f64::from(i) * 0.03).sin() + 4.0 * (f64::from(i) * 0.4).sin())
+        .collect();
+    let series = Series { close: &closes, high: None, low: None, open: None };
+    let chart = build(series, 1.0, 1, Method::Close, ScaleKind::Fixed).unwrap();
+    let slow = parabolic(&chart, 0.01, 0.2);
+    let fast = parabolic(&chart, 0.05, 0.2);
+    assert!(!slow.is_empty());
+    assert!(fast.len() >= slow.len(), "{} {}", fast.len(), slow.len());
+}
+
+#[test]
+fn a_parabolic_sell_above_the_support_only_closes_a_long() {
+    use norsty_pnf::overlays::{Switch, switch_stance};
+    use norsty_pnf::patterns::Side;
+    use norsty_pnf::trendlines::{Line, Stance, Trend};
+    let bull = Line { trend: Trend::Bull, column: 0, level: 9, drawn: 3, broken: None, touches: 0 };
+    let sell = Switch { side: Side::Sell, column: 5, bar: 10 };
+    assert_eq!(switch_stance(&sell, &[bull]), Stance::CloseLong);
+    let buy = Switch { side: Side::Buy, column: 5, bar: 10 };
+    assert_eq!(switch_stance(&buy, &[bull]), Stance::OpenLong);
+    assert_eq!(switch_stance(&sell, &[]), Stance::OpenShort);
+}

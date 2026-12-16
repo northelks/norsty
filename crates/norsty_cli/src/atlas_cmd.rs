@@ -219,6 +219,8 @@ pub fn run_cmd(args: &Args) -> anyhow::Result<()> {
                     trades: b.n,
                     world: "history".into(),
                     lineage: None,
+                    identity: None,
+                    near: None,
                 });
             }
             if best.as_ref().is_none_or(|(_, _, s)| sharpe > *s) {

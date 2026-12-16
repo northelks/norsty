@@ -44,7 +44,7 @@ pub fn weekly(daily: &[Bar]) -> Vec<Bar> {
     let mut out: Vec<Bar> = Vec::new();
     for b in daily {
         let d = cal::ny_day(b.t);
-        let monday = d - cal::weekday(d) as i64;
+        let monday = d - i64::from(cal::weekday(d));
         let t = cal::ny_at(monday, 9, 30);
         match out.last_mut() {
             Some(x) if x.t == t => {

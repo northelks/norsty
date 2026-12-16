@@ -1,0 +1,253 @@
+{
+ "strategy": "pnf_trend",
+ "passed": 5,
+ "cases": [
+  {
+   "name": "a double top after a decline opens a long and holds it through the next buy",
+   "tokens": "O6 X4 O3 X5 O3 X6",
+   "arrival": "steady",
+   "ok": true,
+   "error": null,
+   "c": [
+    100.18346799983662,
+    99.19155237589415,
+    98.20945779791502
+   ],
+   "decisions": [
+    {
+     "bar": 16,
+     "target": 0.10301989778833993
+    }
+   ],
+   "steps": [
+    {
+     "bar": 1,
+     "columns": 1,
+     "last_column": "O2",
+     "events": [],
+     "position": 0.0,
+     "target": null,
+     "notes": []
+    },
+    {
+     "bar": 8,
+     "columns": 2,
+     "last_column": "X3",
+     "events": [],
+     "position": 0.0,
+     "target": null,
+     "notes": []
+    },
+    {
+     "bar": 12,
+     "columns": 3,
+     "last_column": "O3",
+     "events": [],
+     "position": 0.0,
+     "target": null,
+     "notes": []
+    }
+   ]
+  },
+  {
+   "name": "a false breakout: the double bottom right after the buy closes the long",
+   "tokens": "O6 X4 O3 X5 O6",
+   "arrival": "steady",
+   "ok": true,
+   "error": null,
+   "c": [
+    100.18346799983662,
+    99.19155237589415,
+    98.20945779791502
+   ],
+   "decisions": [
+    {
+     "bar": 16,
+     "target": 0.10301989778833993
+    },
+    {
+     "bar": 23,
+     "target": 0.0
+    }
+   ],
+   "steps": [
+    {
+     "bar": 1,
+     "columns": 1,
+     "last_column": "O2",
+     "events": [],
+     "position": 0.0,
+     "target": null,
+     "notes": []
+    },
+    {
+     "bar": 8,
+     "columns": 2,
+     "last_column": "X3",
+     "events": [],
+     "position": 0.0,
+     "target": null,
+     "notes": []
+    },
+    {
+     "bar": 12,
+     "columns": 3,
+     "last_column": "O3",
+     "events": [],
+     "position": 0.0,
+     "target": null,
+     "notes": []
+    }
+   ]
+  },
+  {
+   "name": "a gap through the levels exits at the gap's bar",
+   "tokens": "O6 X4 O3 X5 O8",
+   "arrival": "gap",
+   "ok": true,
+   "error": null,
+   "c": [
+    100.18346799983662,
+    99.19155237589415,
+    98.20945779791502
+   ],
+   "decisions": [
+    {
+     "bar": 16,
+     "target": 0.10301989778833993
+    },
+    {
+     "bar": 18,
+     "target": 0.0
+    }
+   ],
+   "steps": [
+    {
+     "bar": 1,
+     "columns": 1,
+     "last_column": "O2",
+     "events": [],
+     "position": 0.0,
+     "target": null,
+     "notes": []
+    },
+    {
+     "bar": 8,
+     "columns": 2,
+     "last_column": "X3",
+     "events": [],
+     "position": 0.0,
+     "target": null,
+     "notes": []
+    },
+    {
+     "bar": 12,
+     "columns": 3,
+     "last_column": "O3",
+     "events": [],
+     "position": 0.0,
+     "target": null,
+     "notes": []
+    }
+   ]
+  },
+  {
+   "name": "a top level with the last one is no breakout: no trade",
+   "tokens": "X5 O3 X3 O3",
+   "arrival": "steady",
+   "ok": true,
+   "error": null,
+   "c": [
+    100.18346799983662,
+    101.18530278102027,
+    102.19715580883046
+   ],
+   "decisions": [],
+   "steps": [
+    {
+     "bar": 1,
+     "columns": 1,
+     "last_column": "X2",
+     "events": [],
+     "position": 0.0,
+     "target": null,
+     "notes": []
+    },
+    {
+     "bar": 7,
+     "columns": 2,
+     "last_column": "O3",
+     "events": [],
+     "position": 0.0,
+     "target": null,
+     "notes": []
+    },
+    {
+     "bar": 10,
+     "columns": 3,
+     "last_column": "X3",
+     "events": [],
+     "position": 0.0,
+     "target": null,
+     "notes": []
+    },
+    {
+     "bar": 13,
+     "columns": 4,
+     "last_column": "O3",
+     "events": [],
+     "position": 0.0,
+     "target": null,
+     "notes": []
+    }
+   ]
+  },
+  {
+   "name": "a pole sell is not a basic sell: the long stays",
+   "tokens": "X4 O3 X5 O3 X6 O4 X7",
+   "arrival": "steady",
+   "ok": true,
+   "error": null,
+   "c": [
+    100.18346799983662,
+    101.18530278102027,
+    102.19715580883046
+   ],
+   "decisions": [
+    {
+     "bar": 10,
+     "target": 0.10301989778833966
+    }
+   ],
+   "steps": [
+    {
+     "bar": 1,
+     "columns": 1,
+     "last_column": "X2",
+     "events": [],
+     "position": 0.0,
+     "target": null,
+     "notes": []
+    },
+    {
+     "bar": 6,
+     "columns": 2,
+     "last_column": "O3",
+     "events": [],
+     "position": 0.0,
+     "target": null,
+     "notes": []
+    },
+    {
+     "bar": 9,
+     "columns": 3,
+     "last_column": "X3",
+     "events": [],
+     "position": 0.0,
+     "target": null,
+     "notes": []
+    }
+   ]
+  }
+ ]
+}

@@ -57,7 +57,7 @@ pub fn last_closed(now: i64) -> Date {
 /// The generator's version: a demo built by another one is built again.
 pub const GENERATOR: u32 = 3;
 
-/// The file of the session the demo plays as today (`norsty feed` on a demo store): 1-minute
+/// The file of the session the demo plays as today (the feed on a demo store): 1-minute
 /// bars of the exchange day after the demo's last, kept out of the bars so that day's
 /// daily bar forms from its minutes as they are played.
 pub const TODAY: &str = "meta/demo-today.parquet";

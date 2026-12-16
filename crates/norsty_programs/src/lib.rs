@@ -8,6 +8,7 @@ pub mod autonomy;
 pub mod emulator;
 pub mod gatekeeper;
 pub mod gates;
+pub mod relative;
 pub mod scenarios;
 pub mod store;
 pub mod theses;

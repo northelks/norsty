@@ -19,6 +19,7 @@ use std::time::Duration;
 
 use norsty_agents::blind::{self, BlindChart};
 use norsty_agents::functions::describe_column::DescribeColumn;
+use norsty_agents::functions::news_context::{Breakout, NewsContextFn};
 use norsty_agents::functions::read_chart::ReadChart;
 use norsty_core::bars::Bars;
 use norsty_lfn::Capability;
@@ -33,9 +34,7 @@ use norsty_runtime::{Pid, Priority, Runtime, Signal, Spawn};
 use parking_lot::Mutex;
 use serde_json::json;
 
-const SIGNALS: &str = "runtime.signals";
-/// A table older than this has no host behind it.
-const STALE_MS: i64 = 5_000;
+use norsty_api::control::SIGNALS;
 
 #[derive(Debug, clap::Args)]
 pub struct Args {
@@ -85,11 +84,19 @@ pub struct KillArgs {
     signal: String,
 }
 
-/// The local store as the runtime's world: bars closed by the runtime's now.
+/// The local store as the runtime's world: bars closed by the runtime's now, and the news
+/// index's headlines available by then.
 #[derive(Debug)]
 struct StoreWorld {
     store: Mutex<norsty_data::Store>,
+    data: PathBuf,
+    /// Opened at the first headline asked for: most runs read none.
+    news: std::sync::OnceLock<Result<norsty_search::NewsIndex, String>>,
 }
+
+/// Headlines a function reads around one moment: enough to tell a reason, few enough to
+/// keep the call small.
+const HEADLINES: usize = 12;
 
 impl World for StoreWorld {
     fn bars(&self, symbol: &str, tf: &str, as_of_ms: i64) -> Result<Bars, String> {
@@ -108,10 +115,41 @@ impl World for StoreWorld {
             .map_err(|e| e.to_string())?;
         Ok(bars.closed_by(tf, as_of_ms / 1000))
     }
+
+    fn headlines(&self, symbol: &str, since_ms: i64, as_of_ms: i64) -> Result<Vec<String>, String> {
+        let news = self
+            .news
+            .get_or_init(|| {
+                norsty_search::NewsIndex::open(&self.data, None).map_err(|e| e.to_string())
+            })
+            .as_ref()
+            .map_err(|e| format!("no news index: {e}"))?;
+        let items = news
+            .recent(&symbol.to_uppercase(), since_ms / 1000, as_of_ms / 1000)
+            .map_err(|e| e.to_string())?;
+        Ok(items
+            .iter()
+            .rev()
+            .filter_map(|item| item["headline"].as_str().map(str::to_owned))
+            .take(HEADLINES)
+            .collect())
+    }
 }
 
 fn table(data: &Path) -> PathBuf {
-    data.join("runtime/ps.json")
+    norsty_api::paths::process_table(data)
+}
+
+/// The signal that became known at the newest bar of the 1% x 3 close chart (`Double Buy`),
+/// if one did: a breakout to read the news around.
+fn breakout_now(bars: &Bars) -> Option<String> {
+    let chart = blind::chart(&bars.c, 1.0, 3)?;
+    let newest = bars.c.len().checked_sub(1)?;
+    let events = norsty_pnf::patterns::find(&chart, &norsty_pnf::patterns::Rules::default());
+    let event = events.iter().rev().find(|e| e.bar == newest)?;
+    let debug = format!("{:?}", event.pattern);
+    let name = debug.split([' ', '{', '(']).next().unwrap_or_default().to_owned();
+    Some(format!("{name} {:?}", event.side))
 }
 
 fn view(bars: &Bars) -> Result<(BlindChart, usize), String> {
@@ -122,7 +160,7 @@ fn view(bars: &Bars) -> Result<(BlindChart, usize), String> {
 }
 
 pub fn journal_path(data: &Path) -> PathBuf {
-    data.join("runtime/journal.db")
+    norsty_api::paths::journal(data)
 }
 
 /// A day's New York midnight, epoch ms.
@@ -223,7 +261,11 @@ pub fn run_cmd(args: &Args) -> anyhow::Result<()> {
     let data = norsty_core::config::Settings::load().data;
     let journal = Arc::new(Journal::open(&journal_path(&data))?);
     let (plan, runner) = plan(args, &journal)?;
-    let world = StoreWorld { store: Mutex::new(norsty_data::Store::open(&data)?) };
+    let world = StoreWorld {
+        store: Mutex::new(norsty_data::Store::open(&data)?),
+        data: data.clone(),
+        news: std::sync::OnceLock::new(),
+    };
     let quotas = Quotas::default();
     let limits = Limits {
         tokens_per_minute: None,
@@ -334,7 +376,7 @@ async fn host(rt: &Runtime, plan: &Plan, args: &Args, data: &Path) -> anyhow::Re
                 .map(|symbol| {
                     let symbol = symbol.to_uppercase();
                     Child {
-                        spawn: Spawn::new(&format!("watch {symbol}"), "watch", Priority::Trading).with(Capability::Bars).with(Capability::Memory),
+                        spawn: Spawn::new(&format!("watch {symbol}"), "watch", Priority::Trading).with(Capability::Bars).with(Capability::Memory).with(Capability::Search),
                         restart: Restart::Permanent,
                         body: Arc::new(move |ctx| {
                             let symbol = symbol.clone();
@@ -350,6 +392,19 @@ async fn host(rt: &Runtime, plan: &Plan, args: &Args, data: &Path) -> anyhow::Re
                                         let text = format!("{symbol} column {columns}: {value}");
                                         let fact = NewFact::new(&symbol, "last_column", value, &text);
                                         ctx.remember(&Scope::Own, &fact).await.map_err(|e| e.to_string())?;
+                                        // A breakout at this bar: what the news known by now says
+                                        // about it (A2r.1). A world without news skips it.
+                                        if let Some(signal) = breakout_now(&bars)
+                                            && let Ok(headlines) = ctx.headlines(&symbol, 14).await
+                                            && !headlines.is_empty()
+                                        {
+                                            let input = Breakout { signal: signal.clone(), headlines };
+                                            let news = ctx.llm(&NewsContextFn, &input).await.map_err(|e| e.to_string())?;
+                                            let value = serde_json::to_value(&news.output).unwrap_or_default();
+                                            let text = format!("{symbol} {signal}: {}", news.output.summary);
+                                            let fact = NewFact::new(&symbol, "news_context", value, &text);
+                                            ctx.remember(&Scope::Own, &fact).await.map_err(|e| e.to_string())?;
+                                        }
                                         seen = columns;
                                     }
                                     ctx.sleep(every).await.map_err(|e| e.to_string())?;
@@ -371,9 +426,11 @@ async fn host(rt: &Runtime, plan: &Plan, args: &Args, data: &Path) -> anyhow::Re
                 },
             );
         }
-        "research" => crate::lab_agents::research(rt, data)?,
-        "think" => crate::lab_agents::think(rt, symbols, Duration::from_secs(every.max(1)), data),
-        "trade" => crate::lab_agents::trade(rt, Duration::from_secs(every.max(1)), data)?,
+        "research" => crate::research_agents::research(rt, data)?,
+        "think" => {
+            crate::research_agents::think(rt, symbols, Duration::from_secs(every.max(1)), data)
+        }
+        "trade" => crate::research_agents::trade(rt, Duration::from_secs(every.max(1)), data)?,
         "write" => {
             let name = args
                 .name
@@ -383,12 +440,12 @@ async fn host(rt: &Runtime, plan: &Plan, args: &Args, data: &Path) -> anyhow::Re
                 .thesis
                 .as_deref()
                 .ok_or_else(|| anyhow::anyhow!("norsty run write --name NAME --thesis TEXT"))?;
-            crate::lab_agents::write(rt, name, thesis, data)?;
+            crate::research_agents::write(rt, name, thesis, data)?;
         }
-        "analyse" => crate::lab_agents::analyse(rt, &args.strategy, symbols)?,
+        "analyse" => crate::research_agents::analyse(rt, &args.strategy, symbols)?,
         "shadow" => {
             for symbol in symbols {
-                crate::lab_agents::shadow(
+                crate::research_agents::shadow(
                     rt,
                     &args.strategy,
                     symbol,
@@ -478,22 +535,15 @@ async fn host(rt: &Runtime, plan: &Plan, args: &Args, data: &Path) -> anyhow::Re
 
 /// The process table of the running host, or `None` when no host runs (or its table is
 /// older than a few seconds).
-pub fn ps_value(data: &Path) -> anyhow::Result<Option<serde_json::Value>> {
-    let Ok(text) = std::fs::read_to_string(table(data)) else { return Ok(None) };
-    let ps: serde_json::Value = serde_json::from_str(&text)?;
-    let age = jiff::Timestamp::now().as_millisecond() - ps["at"].as_i64().unwrap_or(0);
-    Ok((age <= STALE_MS).then_some(ps))
+pub fn ps_value(data: &Path) -> anyhow::Result<Option<norsty_proto::agents::HostTable>> {
+    norsty_api::agents::process_table(data)
 }
 
 /// Queues a signal for a process of the running host (applied within a second).
 pub fn send_signal(data: &Path, pid: u64, signal: &str) -> anyhow::Result<()> {
-    let parsed = Signal::parse(signal)
-        .ok_or_else(|| anyhow::anyhow!("kill|term|stop|cont, not {signal}"))?;
-    let state = norsty_core::state::State::open(data).map_err(anyhow::Error::msg)?;
-    let key = format!("{}-{}", jiff::Timestamp::now().as_nanosecond(), pid);
-    state
-        .put(SIGNALS, &key, &json!({ "pid": pid, "signal": parsed }))
-        .map_err(anyhow::Error::msg)?;
+    let mut settings = norsty_core::config::Settings::load();
+    settings.data = data.to_path_buf();
+    norsty_api::Api::new(settings).signal(pid, signal)?;
     Ok(())
 }
 
@@ -504,27 +554,25 @@ pub fn ps_cmd(as_json: bool) -> anyhow::Result<()> {
         return Ok(());
     };
     if as_json {
-        println!("{ps}");
+        println!("{}", serde_json::to_string(&ps)?);
         return Ok(());
     }
     println!(
         "{:>5} {:>6} {:<24} {:<8} {:<12} {:<16} {:>5} {:>8} {:>8}",
         "PID", "PARENT", "NAME", "GROUP", "PRIORITY", "STATE", "CALLS", "TOKENS", "USD"
     );
-    for p in ps["processes"].as_array().into_iter().flatten() {
-        let state = p["state"].as_str().map_or_else(|| p["state"].to_string(), str::to_owned);
-        let num = |key: &str| p[key].as_u64().unwrap_or(0).to_string();
+    for process in &ps.processes {
         println!(
             "{:>5} {:>6} {:<24} {:<8} {:<12} {:<16} {:>5} {:>8} {:>8.4}",
-            num("pid"),
-            p["parent"].as_u64().map_or("-".to_owned(), |v| v.to_string()),
-            p["name"].as_str().unwrap_or(""),
-            p["group"].as_str().unwrap_or(""),
-            p["priority"].as_str().unwrap_or(""),
-            state,
-            num("calls"),
-            num("tokens"),
-            p["usd"].as_f64().unwrap_or(0.0),
+            process.pid,
+            process.parent.map_or("-".to_owned(), |parent| parent.to_string()),
+            process.name,
+            process.group,
+            process.priority.name(),
+            process.state.label(),
+            process.calls,
+            process.tokens,
+            process.usd,
         );
     }
     Ok(())

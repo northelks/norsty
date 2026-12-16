@@ -23,6 +23,8 @@ use super::{Bar, BuildError, Chart, Method, Scale, ScaleKind, Steps};
 pub struct Live {
     steps: Steps,
     bars: usize,
+    /// The chart of the closed bars, kept up to date by each push.
+    chart: Chart,
 }
 
 impl Live {
@@ -32,13 +34,16 @@ impl Live {
         method: Method,
         scale: ScaleKind,
     ) -> Result<Self, BuildError> {
-        Ok(Self { steps: Steps::new(Scale::new(scale, box_size)?, reversal, method)?, bars: 0 })
+        let steps = Steps::new(Scale::new(scale, box_size)?, reversal, method)?;
+        let chart = steps.chart();
+        Ok(Self { steps, bars: 0, chart })
     }
 
     /// Writes a closed bar; it never changes after this.
     pub fn push(&mut self, bar: Bar) {
         self.steps.bar(self.bars, bar);
         self.bars += 1;
+        self.steps.refresh(&mut self.chart);
     }
 
     /// The chart as it would stand if the open bar closed with these prices now; the chart
@@ -53,7 +58,13 @@ impl Live {
     /// The chart of the closed bars.
     #[must_use]
     pub fn chart(&self) -> Chart {
-        self.steps.chart()
+        self.chart.clone()
+    }
+
+    /// The chart of the closed bars, without a copy.
+    #[must_use]
+    pub const fn chart_ref(&self) -> &Chart {
+        &self.chart
     }
 
     /// How many closed bars the chart holds.
@@ -128,6 +139,22 @@ mod tests {
         let afternoon = live.provisional(hl(16.0, 12.0));
         assert_eq!(kinds(&afternoon).last(), Some(&(Kind::X, 10, 16)));
         assert_eq!(afternoon.columns.len(), live.chart().columns.len());
+    }
+
+    /// The chart kept by each push equals the chart built anew from the steps.
+    #[test]
+    fn the_kept_chart_is_the_built_one() {
+        for (reversal, method) in [(3, Method::Close), (1, Method::HighLow), (2, Method::Ohlc)] {
+            let mut live = Live::new(1.0, reversal, method, ScaleKind::Fixed).unwrap();
+            let mut price = 50.0f64;
+            for i in 0..400u32 {
+                price =
+                    (price + 3.0 * (f64::from(i) * 0.37).sin() + 0.8 * (f64::from(i) * 2.1).cos())
+                        .max(1.0);
+                live.push(Bar { open: price, high: price + 1.2, low: price - 1.3, close: price });
+                assert_eq!(live.chart_ref(), &live.steps.chart(), "bar {i}");
+            }
+        }
     }
 
     #[test]

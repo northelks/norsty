@@ -1,0 +1,17 @@
+; Long on a basic buy above the main 45° line when an upside count pays 1.5 times its risk;
+; out at the count's target, after twelve columns, or when the line breaks.
+(strategy "count-exits"
+  (version 1)
+  (chart (box-pct 1.0) (reversal 3) (method close))
+  (entry long
+    (on-signal buy (pattern double triple multiple))
+    (when (and (above-trend-line) (min-reward-risk 1.5))))
+  (exit
+    (on-target))
+  (exit
+    (after-columns 12))
+  (exit
+    (on-line-break))
+  (stop
+    (initial (- (low (col O -1)) (boxes 1))))
+  (risk (max-risk-pct 0.5) (max-positions 3)))

@@ -43,7 +43,9 @@ impl Lfn for WriteProgram {
     fn manifest(&self) -> Manifest {
         Manifest {
             name: "write_program",
-            version: 1,
+            // 2: the prompt knows the exits, conditions and informing charts of Norsty Lisp
+            // v1 (plans N4, N7). 3: and the relative-strength chart against a benchmark (N3).
+            version: 3,
             class: ModelClass::Smart,
             capabilities: Vec::new(),
             input: InputTrust::Trusted,
@@ -59,8 +61,9 @@ impl Lfn for WriteProgram {
     fn prompt(&self, input: &WriteRequest) -> Prompt {
         Prompt {
             system: format!(
-                "{BOOK} You write trading strategies as programs in the Terminal's strategy DSL: S-expressions on a P&F chart, long only. A program states intents (enter, exit, the stop); it never places orders. Rules the checker enforces: the forms come in the order version, chart, entry, exit (any number), stop, risk; the box is fixed (box-pct or box-points), the reversal 1 to 5; a long enters on a buy signal or a new X column and exits on a sell signal or a new O column; a stop is required, written from columns of the chart, and the position is sized so that max-risk-pct (at most 1) of equity is at risk down to it; prices move by boxes, never by bare numbers; a comment starts with ';'. Write the simplest program that tests the thesis, with a comment line saying what it tests. Use the name and the version given, exactly. An example that checks:\n\n{}",
-                norsty_dsl::EXAMPLE
+                "{BOOK} You write trading strategies as programs in the Terminal's strategy DSL: S-expressions on a P&F chart, long only. A program states intents (enter, exit, the stop); it never places orders. Rules the checker enforces: the forms come in the order version, chart, entry, exit (any number), stop, risk; the box is fixed (box-pct or box-points), the reversal 1 to 5; a long enters on a buy signal or a new X column and exits on a sell signal, a new O column, (on-target) (the target of the best count open at entry), (after-columns N) or (on-line-break) (the bullish 45° line standing at entry breaks); conditions may also ask the book's facts: (min-reward-risk N), (level-held N), (major), (fulcrum), (line-strength N), (counter-hit-rate X), (parabolic-up), (averages-up FAST SLOW), (squeeze), (count-cluster PCT), (low-risk), (above-trend-line), (match (seq ...)); after the chart a program may declare informing charts of the same bars, (inform \"NAME\" (box-pct N) (reversal N) (method close)), and ask (trend-up \"NAME\") or (trend-down \"NAME\") of them; it may declare one benchmark, (relative \"SPY\"), and ask (rs-buy), (rs-sell) or (rs-rising) of its relative-strength chart (the stock against the benchmark); a stop is required, written from columns of the chart, and the position is sized so that max-risk-pct (at most 1) of equity is at risk down to it; prices move by boxes, never by bare numbers; a comment starts with ';'. Write the simplest program that tests the thesis, with a comment line saying what it tests. Use the name and the version given, exactly. Two examples that check:\n\n{}\n{}",
+                norsty_dsl::EXAMPLE,
+                norsty_dsl::EXAMPLE_V1
             ),
             user: serde_json::to_string_pretty(input).unwrap_or_default(),
         }

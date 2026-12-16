@@ -67,6 +67,7 @@ fn chart(tokens: &str, events: &[(usize, &str, &str)], trend: &str) -> BlindChar
         tokens: tokens.split(' ').map(str::to_owned).collect(),
         events: events.iter().map(|(b, p, s)| (*b, (*p).to_owned(), (*s).to_owned())).collect(),
         trend: trend.to_owned(),
+        analogues: Vec::new(),
     }
 }
 
@@ -99,4 +100,38 @@ pub fn golden() -> Vec<Case<ReadChart>> {
             },
         },
     ]
+}
+
+/// The charts of the flip eval (book ch. 6): the golden inputs and blind views of
+/// synthetic series (waves on a drift, up and down, calm and wild). The eval asks for each
+/// chart and its flip; a reader without a bias gives mirrored directions.
+#[must_use]
+pub fn flip_charts() -> Vec<BlindChart> {
+    let mut charts: Vec<BlindChart> = golden().into_iter().map(|c| c.input).collect();
+    for k in 0..10u32 {
+        let (k, drift) = (f64::from(k), if k % 2 == 0 { 0.0008 } else { -0.0008 });
+        let closes: Vec<f64> = (0..500u32)
+            .map(|i| {
+                let x = f64::from(i);
+                let wave = 0.06 * (x * (0.08 + 0.02 * k)).sin() + 0.03 * (x * 0.37 + k).cos();
+                100.0 * (1.0 + wave) * (1.0 + drift * (1.0 + k / 5.0)).powf(x)
+            })
+            .collect();
+        if let Some(view) =
+            crate::blind::chart(&closes, 1.0, 3).and_then(|c| BlindChart::of(&c, 1.0, 24, 6))
+        {
+            charts.push(view);
+        }
+    }
+    charts
+}
+
+/// The direction a reading of the flipped chart must give.
+#[must_use]
+pub const fn mirrored(d: Direction) -> Direction {
+    match d {
+        Direction::Up => Direction::Down,
+        Direction::Down => Direction::Up,
+        Direction::Flat => Direction::Flat,
+    }
 }

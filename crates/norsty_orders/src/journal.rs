@@ -35,8 +35,11 @@ impl Journal {
         }
         fields["kind"] = json!(kind);
         fields["at"] = json!(at_ms);
+        // One write of the whole line: the trading agent, the Terminal and the CLI may write at
+        // once, and a line cut into another's would be dropped on reading.
+        let line = format!("{fields}\n");
         let mut f = std::fs::OpenOptions::new().create(true).append(true).open(&self.path)?;
-        writeln!(f, "{fields}")?;
+        f.write_all(line.as_bytes())?;
         f.sync_data()?;
         if let Some(h) = &self.on_write {
             h(&fields);
@@ -54,5 +57,38 @@ impl Journal {
 
     pub fn path(&self) -> &Path {
         &self.path
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Writers at once keep every entry whole.
+    #[test]
+    fn concurrent_writes_keep_every_entry() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("orders.jsonl");
+        let writers: Vec<_> = (0..8)
+            .map(|w| {
+                let path = path.clone();
+                std::thread::spawn(move || {
+                    let journal = Journal::open(&path).unwrap();
+                    for n in 0..100 {
+                        journal
+                            .write(
+                                "sent",
+                                n,
+                                json!({ "writer": w, "n": n, "pad": "x".repeat(200) }),
+                            )
+                            .unwrap();
+                    }
+                })
+            })
+            .collect();
+        for writer in writers {
+            writer.join().unwrap();
+        }
+        assert_eq!(Journal::open(&path).unwrap().entries().len(), 800);
     }
 }

@@ -80,10 +80,16 @@ proptest! {
     fn lines_never_see_later_bars(
         steps in proptest::collection::vec(-4.0f64..4.0, 5..250),
         cut in 0.1f64..0.95,
+        reversal in 1i64..4,
     ) {
         let mut p = 100.0f64;
         let closes: Vec<f64> = steps.iter().map(|d| { p = (p + d).max(1.0); p }).collect();
         let n = (((closes.len() as f64) * cut) as usize).max(1);
+        // Every reversal: on 1-box charts a later step back once changed which line was drawn.
+        let chart = |closes: &[f64]| {
+            let s = Series { close: closes, high: None, low: None, open: None };
+            build(s, 1.0, reversal, Method::Close, ScaleKind::Pct).unwrap()
+        };
         let full = chart(&closes);
         let prefix = chart(&closes[..n]);
         let rules = Rules::default();
@@ -104,4 +110,72 @@ fn parallel_through_the_top_after_the_longest_reaction() {
     let p = parallel(&c, &mains[0], 7).unwrap();
     assert_eq!((p.trend, p.column, p.level), (Trend::Bull, 7, 21));
     assert_eq!(p.at(8), 22);
+}
+
+#[test]
+fn strength_counts_touches_known_by_the_bar() {
+    use norsty_pnf::trendlines::strength;
+    let c = chart(&RISE_THEN_FALL);
+    let evs = find(&c, &Rules::default());
+    let mains = main_lines(&c, &evs);
+    let bull = mains[0];
+    let before_break = bull.broken.unwrap().bar - 1;
+    let s = strength(&c, &bull, &mains, before_break);
+    assert_eq!((s.touches, s.near), (3, 0), "{s:?}");
+    // Early on, only the reactions complete by then count.
+    let early = strength(&c, &bull, &mains, 3);
+    assert!(early.touches < 3, "{early:?}");
+}
+
+#[test]
+fn reactions_one_box_short_are_near_touches() {
+    use norsty_pnf::trendlines::strength;
+    // Bottoms at 13, 15, 17: two boxes above a line from 10 (one short of touching it).
+    let c = chart(&[20.0, 10.0, 16.0, 13.0, 18.0, 15.0, 20.0, 17.0, 22.0]);
+    let evs = find(&c, &Rules::default());
+    let mains = main_lines(&c, &evs);
+    let bull = mains.iter().find(|l| l.trend == Trend::Bull).unwrap();
+    let s = strength(&c, bull, &mains, c.columns.last().unwrap().i0);
+    assert!(s.near >= 2 && s.touches == 0, "{s:?} {bull:?}");
+}
+
+#[test]
+fn a_touched_internal_line_outranks_an_untouched_main_one() {
+    use norsty_pnf::trendlines::strongest_at;
+    // A sharp first leg leaves the main line far below; later reactions keep touching the
+    // line from the first reaction low.
+    let c = chart(&[30.0, 10.0, 22.0, 18.0, 24.0, 20.0, 26.0, 22.0, 28.0, 24.0, 30.0]);
+    let evs = find(&c, &Rules::default());
+    let mains = main_lines(&c, &evs);
+    let internals = internal_lines(&c, &mains);
+    let at = c.columns.last().unwrap().i0;
+    let (line, s) = strongest_at(&c, &mains, &internals, at).unwrap();
+    assert!(!mains.contains(&line), "the main line won: {line:?} {s:?}");
+    assert!(s.touches >= 2, "{s:?}");
+}
+
+proptest! {
+    /// The strength of a main line at bar `n - 1` on the whole chart is its strength on the
+    /// chart of the first `n` bars.
+    #[test]
+    fn strength_never_sees_later_bars(
+        steps in proptest::collection::vec(-4.0f64..4.0, 5..250),
+        cut in 0.1f64..0.95,
+    ) {
+        use norsty_pnf::trendlines::strength;
+        let mut p = 100.0f64;
+        let closes: Vec<f64> = steps.iter().map(|d| { p = (p + d).max(1.0); p }).collect();
+        let n = (((closes.len() as f64) * cut) as usize).max(1);
+        let (full, prefix) = (chart(&closes), chart(&closes[..n]));
+        let rules = Rules::default();
+        let lines_of = |c: &Chart| main_lines(c, &find(c, &rules));
+        let (whole, part) = (lines_of(&full), lines_of(&prefix));
+        for line in part.iter().filter(|l| l.stands_at(n - 1)) {
+            let twin = whole.iter().find(|w| (w.trend, w.column, w.level) == (line.trend, line.column, line.level));
+            prop_assert!(twin.is_some());
+            let twin = twin.unwrap();
+            let (a, b) = (strength(&prefix, line, &part, n - 1), strength(&full, twin, &whole, n - 1));
+            prop_assert_eq!((a.touches, a.near), (b.touches, b.near));
+        }
+    }
 }

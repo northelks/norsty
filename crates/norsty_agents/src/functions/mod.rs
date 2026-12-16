@@ -174,6 +174,183 @@ pub async fn golden(runner: &Runner, name: &str) -> Option<Report> {
     })
 }
 
+/// One chart of the flip eval: the reading of the chart and of its flip.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct FlipPair {
+    pub tokens: String,
+    pub direction: Option<read_chart::Direction>,
+    pub flipped: Option<read_chart::Direction>,
+    pub mirrored: bool,
+    pub error: Option<String>,
+}
+
+/// The flip eval of `read_chart` (plan B1): how often the reading of a flipped chart is the
+/// mirror of the reading, and which way the misses lean.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct FlipReport {
+    pub function: String,
+    pub pairs: usize,
+    pub mirrored: usize,
+    /// Pairs read up both ways: a bullish bias.
+    pub both_up: usize,
+    /// Pairs read down both ways: a bearish bias.
+    pub both_down: usize,
+    pub usd: f64,
+    pub rows: Vec<FlipPair>,
+}
+
+/// Runs the flip eval of `read_chart` through `runner`.
+pub async fn flip(runner: &Runner) -> FlipReport {
+    use read_chart::{Direction, ReadChart, flip_charts, mirrored};
+    let function = ReadChart;
+    let mut report = FlipReport {
+        function: function.manifest().id(),
+        pairs: 0,
+        mirrored: 0,
+        both_up: 0,
+        both_down: 0,
+        usd: 0.0,
+        rows: Vec::new(),
+    };
+    for chart in flip_charts() {
+        let tokens = chart.tokens.join(" ");
+        let (a, b) =
+            (runner.call(&function, &chart).await, runner.call(&function, &chart.flipped()).await);
+        let row = match (a, b) {
+            (Ok(a), Ok(b)) => {
+                report.usd += a.usd + b.usd;
+                let (d, f) = (a.output.direction, b.output.direction);
+                let ok = f == mirrored(d);
+                report.pairs += 1;
+                report.mirrored += usize::from(ok);
+                match (d, f) {
+                    (Direction::Up, Direction::Up) => report.both_up += 1,
+                    (Direction::Down, Direction::Down) => report.both_down += 1,
+                    (Direction::Up | Direction::Down | Direction::Flat, _) => {}
+                }
+                FlipPair { tokens, direction: Some(d), flipped: Some(f), mirrored: ok, error: None }
+            }
+            (Err(e), _) | (_, Err(e)) => FlipPair {
+                tokens,
+                direction: None,
+                flipped: None,
+                mirrored: false,
+                error: Some(e.to_string()),
+            },
+        };
+        report.rows.push(row);
+    }
+    report
+}
+
+/// A move under this, either way, counts as flat in the retrieval eval: three boxes of 1%.
+const FLAT_BP: i64 = 300;
+/// The researcher's rule: a reading under this confidence states no thesis.
+const CONFIDENT: f64 = 0.55;
+
+/// One chart of the retrieval eval (plan A2r.4): a blind chart with its analogues, and the
+/// close twenty bars later against the close then, in hundredths of a percent.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RetrievalCase {
+    pub chart: crate::blind::BlindChart,
+    pub moved_bp: i64,
+}
+
+/// The readings of one arm of the eval: with the analogues or without.
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize)]
+pub struct RetrievalArm {
+    pub read: usize,
+    /// Readings whose direction the move bore out (flat: under three boxes either way).
+    pub right: usize,
+    /// Readings the researcher would turn into a thesis (up or down, confidence 0.55 or more).
+    pub confident: usize,
+    pub confident_right: usize,
+    pub errors: usize,
+    pub usd: f64,
+}
+
+/// One chart's two readings.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct RetrievalRow {
+    pub tokens: String,
+    pub moved_bp: i64,
+    pub without: Option<read_chart::Reading>,
+    pub with: Option<read_chart::Reading>,
+}
+
+/// The retrieval eval of `read_chart`: the same charts read by the same model with their
+/// analogues and without, scored against what the price did next.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct RetrievalReport {
+    pub function: String,
+    pub cases: usize,
+    pub without: RetrievalArm,
+    pub with: RetrievalArm,
+    pub rows: Vec<RetrievalRow>,
+}
+
+fn bore_out(direction: read_chart::Direction, moved_bp: i64) -> bool {
+    use read_chart::Direction;
+    match direction {
+        Direction::Up => moved_bp >= FLAT_BP,
+        Direction::Down => moved_bp <= -FLAT_BP,
+        Direction::Flat => moved_bp.abs() < FLAT_BP,
+    }
+}
+
+fn score(
+    arm: &mut RetrievalArm,
+    called: Result<norsty_lfn::Called<read_chart::Reading>, LfnError>,
+    moved_bp: i64,
+) -> Option<read_chart::Reading> {
+    use read_chart::Direction;
+    match called {
+        Ok(called) => {
+            let reading = called.output;
+            arm.usd += called.usd;
+            arm.read += 1;
+            let right = bore_out(reading.direction, moved_bp);
+            arm.right += usize::from(right);
+            let confident = match reading.direction {
+                Direction::Up | Direction::Down => reading.confidence >= CONFIDENT,
+                Direction::Flat => false,
+            };
+            arm.confident += usize::from(confident);
+            arm.confident_right += usize::from(confident && right);
+            Some(reading)
+        }
+        Err(_) => {
+            arm.errors += 1;
+            None
+        }
+    }
+}
+
+/// Runs the retrieval eval of `read_chart` through `runner` on `cases`.
+pub async fn retrieval(runner: &Runner, cases: &[RetrievalCase]) -> RetrievalReport {
+    let function = read_chart::ReadChart;
+    let mut report = RetrievalReport {
+        function: function.manifest().id(),
+        cases: cases.len(),
+        without: RetrievalArm::default(),
+        with: RetrievalArm::default(),
+        rows: Vec::new(),
+    };
+    for case in cases {
+        let mut blind = case.chart.clone();
+        blind.analogues = Vec::new();
+        let without = runner.call(&function, &blind).await;
+        let with = runner.call(&function, &case.chart).await;
+        report.rows.push(RetrievalRow {
+            tokens: case.chart.tokens.join(" "),
+            moved_bp: case.moved_bp,
+            without: score(&mut report.without, without, case.moved_bp),
+            with: score(&mut report.with, with, case.moved_bp),
+        });
+    }
+    report
+}
+
 async fn one<F: Lfn>(
     runner: &Runner,
     function: &F,

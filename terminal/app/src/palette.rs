@@ -101,7 +101,7 @@ impl Palette {
                 p.hi = (p.hi + 1).min(p.items.len().saturating_sub(1));
                 cx.notify();
             }
-            _ => {}
+            InputEvent::Focus | InputEvent::Blur => {}
         });
         let focus = cx.focus_handle();
         let mut p =

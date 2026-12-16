@@ -338,10 +338,32 @@ impl Steps {
             Start::Waiting { up: up0, down: down0, bar: i0 } => {
                 let sc = self.scale;
                 let (up0, down0) = (sc.level(up0), sc.level(down0));
-                if sc.level(up) >= up0 + 1.0 - EPS {
-                    self.open_first(Kind::X, (up0 - EPS).ceil() as i64, sc.floor(up), i0, i);
-                } else if sc.level(down) <= down0 - 1.0 + EPS {
-                    self.open_first(Kind::O, sc.ceil(down), (down0 + EPS).floor() as i64, i0, i);
+                let (rise, fall) = (sc.level(up) - up0, down0 - sc.level(down));
+                let (rises, falls) = (rise >= 1.0 - EPS, fall >= 1.0 - EPS);
+                // A bar that moves a box both ways opens the column of its larger move; an
+                // exact tie waits for the next bar, so neither side is favoured (a flipped
+                // chart opens the mirrored column).
+                let first = match (rises, falls) {
+                    (true, true) if rise > fall + EPS => Some(Kind::X),
+                    (true, true) if fall > rise + EPS => Some(Kind::O),
+                    (true, true) | (false, false) => None,
+                    (true, false) => Some(Kind::X),
+                    (false, true) => Some(Kind::O),
+                };
+                match first {
+                    Some(Kind::X) => {
+                        self.open_first(Kind::X, (up0 - EPS).ceil() as i64, sc.floor(up), i0, i);
+                    }
+                    Some(Kind::O) => {
+                        self.open_first(
+                            Kind::O,
+                            sc.ceil(down),
+                            (down0 + EPS).floor() as i64,
+                            i0,
+                            i,
+                        );
+                    }
+                    None => {}
                 }
             }
             Start::Started => self.extend_or_reverse(i, up, down, order),
@@ -420,13 +442,29 @@ impl Steps {
         }
     }
 
+    /// The fills of column `k`, from its lowest box up.
+    fn fills_of(&self, k: usize) -> Vec<usize> {
+        let column = &self.columns[k];
+        let fills = self.fills.get(k);
+        (column.lo..=column.hi)
+            .map(|level| fills.and_then(|f| f.get(&level)).copied().unwrap_or(column.i0))
+            .collect()
+    }
+
+    /// Brings `chart` (this chart as it stood before the last bar) up to date: a bar changes
+    /// only the last column or adds new ones, so the columns before `chart`'s last stay.
+    pub(crate) fn refresh(&self, chart: &mut Chart) {
+        let from = chart.columns.len().saturating_sub(1).min(self.columns.len());
+        chart.columns.truncate(from);
+        chart.fills.truncate(from);
+        for k in from..self.columns.len() {
+            chart.columns.push(self.columns[k]);
+            chart.fills.push(self.fills_of(k));
+        }
+    }
+
     pub(crate) fn chart(&self) -> Chart {
-        let fills = self
-            .columns
-            .iter()
-            .zip(&self.fills)
-            .map(|(c, f)| (c.lo..=c.hi).map(|l| f.get(&l).copied().unwrap_or(c.i0)).collect())
-            .collect();
+        let fills = (0..self.columns.len()).map(|k| self.fills_of(k)).collect();
         Chart {
             scale: self.scale,
             reversal: self.reversal,

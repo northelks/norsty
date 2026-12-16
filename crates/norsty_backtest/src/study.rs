@@ -123,6 +123,7 @@ pub fn counts(counts: &[Count]) -> BTreeMap<String, CountSummary> {
             Measure::Vertical { .. } => "vertical",
             Measure::Horizontal { .. } => "horizontal",
             Measure::Row { .. } => "row",
+            Measure::RowTimesReversal { .. } => "row x reversal",
         };
         groups.entry(kind.to_owned()).or_default().push(c);
     }

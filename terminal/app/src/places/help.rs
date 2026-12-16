@@ -16,7 +16,7 @@ pub fn about(p: &mut Page, _w: &mut Window, cx: &mut Context<Page>) -> AnyElemen
             .gap(px(8.))
             .child(div().flex().items_end().gap(px(14.)).child(t::big("N", 72.0, t::acc())).child(div().flex().flex_col().child(cap("NORSTY TERMINAL", 18.0, t::text())).child(num(format!("{} · Rust · GPUI 0.2.2", env!("CARGO_PKG_VERSION")), 11.0, t::dim()))))
             .child(div().flex().flex_wrap().gap(px(20.)).child(kv("DATA", if h.world.demo { "the demo market (synthetic)" } else { "your Alpaca paper · the local store" }, t::text())).child(kv("SYMBOLS", h.world.symbols.len().to_string(), t::text())).child(kv("ACCOUNT", "PAPER", t::text())).child(kv("AGENTS", h.agents.len().to_string(), t::text())))
-            .child(t::body("A Point & Figure terminal where agents research, write strategies in a small Lisp on P&F and trade them on paper. Open source, Apache-2.0, at norsty.org.", 12.0, t::text_a(0.85)))
+            .child(t::body("A Point & Figure terminal where agents research, write strategies in a small Lisp on P&F and trade them on paper. Open source, MIT or Apache-2.0, at norsty.org.", 12.0, t::text_a(0.85)))
             .child(t::body("Fonts: Rajdhani and Share Tech Mono (SIL OFL). Text field adapted from GPUI's input example (Apache-2.0).", 10.5, t::faint())),
     )
 }

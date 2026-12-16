@@ -54,3 +54,60 @@ fn read_ten_years() -> usize {
     let targets = counts::find(&chart, &events);
     events.len() + lines.len() + targets.len()
 }
+
+/// Buys on a buy signal, sells on a sell: the least a strategy reads.
+struct Follow;
+
+impl norsty_strategy::Strategy for Follow {
+    fn name(&self) -> &str {
+        "follow"
+    }
+
+    fn chart(&self) -> norsty_strategy::ChartSpec {
+        norsty_strategy::ChartSpec {
+            box_size: 1.0,
+            reversal: 3,
+            method: Method::Close,
+            scale: ScaleKind::Pct,
+        }
+    }
+
+    fn on_signal(&mut self, ctx: &mut norsty_strategy::Ctx<'_>, event: &patterns::Event) {
+        ctx.target(match event.side {
+            patterns::Side::Buy => 1.0,
+            patterns::Side::Sell => 0.0,
+        });
+    }
+}
+
+/// A strategy driven bar by bar over ten years: what a backtest pays per symbol.
+#[divan::bench]
+fn drive_ten_years() -> usize {
+    let closes = walk(BARS);
+    let bars: Vec<Bar> =
+        closes.iter().map(|&c| Bar { open: c, high: c, low: c, close: c }).collect();
+    norsty_strategy::run(Follow, divan::black_box(&bars)).map_or(0, |d| d.len())
+}
+
+/// The fact log of ten years, whole and bar by bar (plan C8).
+#[divan::bench]
+fn facts_ten_years_whole() -> usize {
+    let closes = walk(BARS);
+    let s = Series { close: &closes, high: None, low: None, open: None };
+    let Ok(chart) = build(s, 1.0, 3, Method::Close, ScaleKind::Pct) else { return 0 };
+    norsty_pnf::facts::FactLog::of_chart(&chart, &Rules::default()).all().len()
+}
+
+#[divan::bench]
+fn facts_ten_years_live() -> usize {
+    let closes = walk(BARS);
+    let Ok(mut live) =
+        norsty_pnf::facts::LiveFacts::new(1.0, 3, Method::Close, ScaleKind::Pct, Rules::default())
+    else {
+        return 0;
+    };
+    for &c in &closes {
+        live.push(Bar { open: c, high: c, low: c, close: c });
+    }
+    live.log().all().len()
+}

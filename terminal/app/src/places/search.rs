@@ -7,37 +7,35 @@ use std::rc::Rc;
 
 use gpui::{AnyElement, Context, div, prelude::*, px, relative};
 use nt_charts::{PnfOpts, PnfSnap};
+use nt_data::proto::research::{Search, Window, WindowOf};
 use nt_kit::theme::{self as t, cap, num};
-use serde_json::Value;
 
 use super::page::Page;
 
 /// The cells of a row of the grid of hits.
 const ACROSS: usize = 4;
 
-fn floats(v: &Value) -> Vec<f64> {
-    v.as_array().into_iter().flatten().map(|x| x.as_f64().unwrap_or(f64::NAN)).collect()
-}
-
-fn bars_of(w: &Value) -> Vec<nt_data::Bar> {
-    let t: Vec<i64> = w["t"].as_array().into_iter().flatten().filter_map(Value::as_i64).collect();
-    let (o, h, l, c) = (floats(&w["o"]), floats(&w["h"]), floats(&w["l"]), floats(&w["c"]));
-    (0..t.len().min(c.len()))
+fn bars_of(w: &Window) -> Vec<nt_data::Bar> {
+    let c = &w.close;
+    (0..w.time.len().min(c.len()))
         .map(|i| nt_data::Bar {
-            t: t[i],
-            o: o.get(i).copied().unwrap_or(c[i]),
-            h: h.get(i).copied().unwrap_or(c[i]),
-            l: l.get(i).copied().unwrap_or(c[i]),
+            t: w.time[i],
+            o: w.open.get(i).copied().unwrap_or(c[i]),
+            h: w.high.get(i).copied().unwrap_or(c[i]),
+            l: w.low.get(i).copied().unwrap_or(c[i]),
             c: c[i],
             v: 0.0,
         })
         .collect()
 }
 
-fn cell(w: &Value, horizon: &Value, max_cell: f32) -> gpui::Div {
+fn cell(w: &Window, horizon: Option<u64>, max_cell: f32) -> gpui::Div {
     let bars = Rc::new(bars_of(w));
-    let at = w["at"].as_u64().unwrap_or(0) as usize;
-    let is_query = w["query"].as_bool() == Some(true);
+    let at = usize::try_from(w.at).unwrap_or(0);
+    let (symbol, date, ret, is_query) = match &w.of {
+        WindowOf::Query { symbol, date, query } => (symbol, date, None, *query),
+        WindowOf::Hit(hit) => (&hit.symbol, &hit.date, hit.return_fraction, false),
+    };
     // The columns after the moment are lit: what followed the stretch.
     let highlight = match (bars.get(at + 1), bars.last()) {
         (Some(a), Some(z)) => Some((a.t, z.t)),
@@ -63,9 +61,13 @@ fn cell(w: &Value, horizon: &Value, max_cell: f32) -> gpui::Div {
     let after = if is_query {
         ("now: what follows is not known".to_owned(), t::acc_hi())
     } else {
-        match w["ret"].as_f64() {
+        match ret {
             Some(r) => (
-                format!("{:+.1}% in {horizon} bars", r * 100.0),
+                format!(
+                    "{:+.1}% in {} bars",
+                    r * 100.0,
+                    horizon.map_or_else(|| "?".to_owned(), |h| h.to_string())
+                ),
                 if r >= 0.0 { t::up_c() } else { t::down_c() },
             ),
             None => ("after: not known by now".to_owned(), t::dim()),
@@ -84,8 +86,8 @@ fn cell(w: &Value, horizon: &Value, max_cell: f32) -> gpui::Div {
             div()
                 .flex()
                 .gap(px(8.))
-                .child(num(w["symbol"].as_str().unwrap_or("").to_owned(), 12.0, t::text()))
-                .child(num(w["date"].as_str().unwrap_or("").to_owned(), 11.0, t::dim()))
+                .child(num(symbol.clone(), 12.0, t::text()))
+                .child(num(date.clone(), 11.0, t::dim()))
                 .child(div().flex_1())
                 .child(num(after.0, 11.0, after.1)),
         )
@@ -99,18 +101,17 @@ pub fn search(p: &mut Page, cx: &mut Context<Page>) -> AnyElement {
         p.data.remove("search");
         p.fetch("search", vec!["search".into(), sym.clone()], cx);
     }
+    let answer = p.read::<Search>("search");
     if let Some(e) = p.failed("search") {
         return cap(e.to_string(), 11.0, t::down_c()).into_any_element();
     }
-    let Some(v) = p.got("search") else {
+    let Some(v) = answer else {
         return cap(format!("searching stretches like {sym}'s newest…"), 11.0, t::dim())
             .into_any_element();
     };
-    let windows = v["windows"].as_array().cloned().unwrap_or_default();
-    let horizon = v["horizon_bars"].clone();
-    let mean = v["mean_ret_known"]
-        .as_f64()
-        .map_or_else(|| "-".to_owned(), |m| format!("{:+.2}%", m * 100.0));
+    let windows = v.windows.clone().unwrap_or_default();
+    let horizon = v.horizon_bars;
+    let mean = v.mean_ret_known.map_or_else(|| "-".to_owned(), |m| format!("{:+.2}%", m * 100.0));
     let (query, hits) = match windows.split_first() {
         Some((q, rest)) => (Some(q), rest),
         None => (None, &[][..]),
@@ -126,7 +127,7 @@ pub fn search(p: &mut Page, cx: &mut Context<Page>) -> AnyElement {
             hits.chunks(ACROSS).map(|chunk| {
                 let mut row = div().flex_1().min_h(px(150.)).flex().gap(px(8.));
                 for w in chunk {
-                    row = row.child(cell(w, &horizon, 14.0));
+                    row = row.child(cell(w, horizon, 14.0));
                 }
                 for _ in chunk.len()..ACROSS {
                     row = row.child(div().flex_1());
@@ -144,8 +145,8 @@ pub fn search(p: &mut Page, cx: &mut Context<Page>) -> AnyElement {
             format!(
                 "{} STRETCHES LIKE {sym}'S NEWEST ({}) · {} SEARCH · MEAN MOVE AFTER, WHERE KNOWN: {mean} · THE LIT COLUMNS ARE WHAT CAME AFTER",
                 hits.len(),
-                v["as_of"].as_str().unwrap_or(""),
-                v["mode"].as_str().unwrap_or("").to_uppercase(),
+                v.as_of,
+                v.mode.to_uppercase(),
             ),
             9.5,
             t::dim(),
@@ -153,7 +154,7 @@ pub fn search(p: &mut Page, cx: &mut Context<Page>) -> AnyElement {
         .child(num(
             format!(
                 "the stretch as tokens: {}",
-                v["query"].as_str().unwrap_or("").split_whitespace().take(16).collect::<Vec<_>>().join(" ")
+                v.query.split_whitespace().take(16).collect::<Vec<_>>().join(" ")
             ),
             10.5,
             t::faint(),
@@ -165,7 +166,7 @@ pub fn search(p: &mut Page, cx: &mut Context<Page>) -> AnyElement {
                 .flex()
                 .gap(px(12.))
                 .children(query.map(|q| {
-                    div().w(relative(0.22)).flex_shrink_0().flex().child(cell(q, &horizon, 30.0))
+                    div().w(relative(0.22)).flex_shrink_0().flex().child(cell(q, horizon, 30.0))
                 }))
                 .child(grid),
         )

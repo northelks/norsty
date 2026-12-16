@@ -8,7 +8,7 @@
 **Written in Rust.**
 
 [![Release](https://img.shields.io/github/v/release/northelks/norsty?include_prereleases&label=release&color=f59e0b)](https://github.com/northelks/norsty/releases)
-[![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
+[![License](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue)](#license)
 [![Rust](https://img.shields.io/badge/rust-stable%2C%202024%20edition-orange?logo=rust)](https://www.rust-lang.org)
 [![Platform](https://img.shields.io/badge/macOS-Apple%20Silicon-black?logo=apple)](#install)
 [![Status](https://img.shields.io/badge/status-MVP-yellow)](#status)
@@ -37,7 +37,8 @@ only after it passes **every gate**, and only on paper.
 - **Time is honest.** Every fact carries the moment it became known, so nothing reads the
   future: not the charts, not the search, not the agents, not the gates.
 - **One core, two surfaces.** A desktop app on [GPUI](https://www.gpui.rs) and the `norsty`
-  CLI with an MCP server for Claude, over twenty crates and ~75k lines of Rust.
+  CLI with an MCP server for Claude, both on one core (`norsty serve`); 21 crates and ~90k
+  lines of Rust.
 
 The market is read through **Point & Figure**, built chapter by chapter after Jeremy du
 Plessis, *The Definitive Guide to Point and Figure*, and as a sequence of tokens (`X4 O3 X5`)
@@ -79,10 +80,12 @@ from the **MVP** chip in the title bar. Keys stay in the macOS Keychain.
 
 Each agent is a process with a pid, a quota of tokens and money, and signals you can send it.
 Erlang-style supervisors restart one that crashes, and every run goes into a journal you can
-replay to the bit. The Agents screen is `htop` for them: who is running, what each one last
-said, and which programs are climbing the gates.
+replay to the bit. The Agents screen is `htop` for them, in five tabs: who is running, what each
+one last said, which programs are climbing the gates, the theses with their lessons, and the
+studies (the shape map, breadth, a flame graph of the agents' calls, the deflated Sharpe
+against the number of tries).
 
-<img src="docs/img/agents.jpg" alt="The Agents overview: eight agents with their calls, programs through the gates, the live log" width="100%">
+<img src="docs/img/agents.jpg" alt="The Agents overview: eight agents with their calls, programs through the gates, the gate funnel, the live log" width="100%">
 
 ### 📜 Strategies you can actually read
 
@@ -99,7 +102,7 @@ and by their tokens at once (Qdrant Edge, inside the app), and each comes with w
 next. Every search is cut at the moment the fact became known, so the past never borrows from
 the future.
 
-<img src="docs/img/search.jpg" alt="Hybrid search: twelve past P&F stretches like META's newest, with what came after each" width="100%">
+<img src="docs/img/search.jpg" alt="Hybrid search: twelve past P&F stretches like MSFT's newest, with what came after each" width="100%">
 
 ### ⏱️ Ten years, bar by bar
 
@@ -109,6 +112,15 @@ they were announced, and every variant an agent tries is counted, so the best of
 tries is not mistaken for skill.
 
 <img src="docs/img/simulation.jpg" alt="The simulation: a strategy stepped bar by bar over ten years, with its trades, equity and drawdown" width="100%">
+
+### 🕰️ A time machine for every fact
+
+Every signal, count, fulcrum and trend line goes into an append-only log with the bar at which
+it became known. Drag the slider back to any day and the chart holds only the bars up to it,
+with the facts that were known then and the ones new at that bar lit. Programs, search and the
+agents read the same log, so none of them can use a fact before its bar.
+
+<img src="docs/img/time.jpg" alt="The time machine: NVDA's chart built up to a picked bar, with the facts known by then, newest first" width="100%">
 
 ### ✅ Theses that get graded
 
@@ -120,18 +132,22 @@ running score is on screen, including the misses.
 
 ### 📈 A terminal made for Point & Figure
 
-Live P&F with candles beside it, every construction method from the book, 45° trend lines,
-signals, price targets and stops; watchlists, company profiles with SEC filings, and the paper
+Live P&F with candles beside it, every construction method from the book, 45° trend lines
+with their touches, fulcrums, signals, price targets clustered on the price axis and stops;
+informing charts of the same symbol and relative strength against SPY; watchlists, company profiles with SEC filings, and the paper
 positions with their stops. The kill switch is always in the corner.
 
 <img src="docs/img/company.jpg" alt="The Company window over the Research screen: profile, a year of closes and SEC filings" width="100%">
 
 ### And under the hood
 
-- **The book as code.** `norsty_pnf`: 1-, 2-, 3- and 5-box reversal; close, high/low and OHLC;
-  log scale; volatility boxes; patterns, 45° trend lines, counts, stops, P&F of indicators,
-  breadth, overlays and the scan. Property tests and a fuzz target check that a chart of the
-  first `n` bars agrees with the whole one on everything known before `n`.
+- **The book as code.** `norsty_pnf`, the whole book mapped section by section: 1-, 2-, 3- and
+  5-box reversal; close, high/low and OHLC; log scale; volatility boxes; patterns, fulcrums,
+  catapults, 45° trend lines and their strength, counts, stops, several charts of one
+  instrument, relative strength, P&F of indicators, breadth, chapter 8's optimisation and the
+  scan. Property tests and a fuzz target check that the fact log of the first `n` bars is the
+  whole log cut at `n`; a chart turned upside down must give the mirrored facts (that test
+  found four one-sided rules). Mutation testing and snapshot tests keep the tests honest.
 - **Price as a sequence.** A chart as tokens, decodable back into the same columns.
   `norsty grep 'X.= O.. X.>'` searches the universe and dates each match by the bar it became
   known; Smith-Waterman alignment compares two charts.
@@ -139,9 +155,16 @@ positions with their stops. The kill switch is always in the corner.
   model must fill, a budget, golden cases, and a cache that makes runs on history
   deterministic. Claude or local models (Qwen3 through mistral.rs on Metal, with decoding
   constrained by the schema) behind one trait.
-- **Claude Code at the wheel.** `norsty mcp` exposes charts, programs, gates, the runtime and
-  every LLM function as MCP tools. Claude reads a chart, spawns an agent, asks why a gate
-  failed. No tool places an order.
+- **One API, two surfaces.** `norsty serve` answers the Terminal over JSON-RPC with typed
+  methods (`norsty_proto`) and a live feed; the CLI subcommands answer the same in JSON.
+- **Claude Code at the wheel.** `norsty mcp` serves the same methods as MCP tools, in tiers
+  (`--tier read|control`): charts, programs, gates, the runtime and every LLM function. Claude
+  reads a chart, spawns an agent, asks why a gate failed. No tool places an order, and the
+  kill switch and the keys are never tools.
+- **Retrieval in the agents' loop.** The news reader gets headlines as of the breakout's bar;
+  the writer gets the lessons it may see and charts of other symbols that looked the same,
+  with what came after them. Programs are compared by their rules, so a renamed copy counts
+  as the same try.
 - **One order path.** Hard limits (risk per trade, positions, the day's loss, the kill switch)
   live in Rust, out of any program's and any agent's reach; idempotent client ids,
   reconciliation, stops at the broker. Tested against a mocked Alpaca API only.
@@ -167,7 +190,8 @@ A strategy, exactly as an agent wrote it:
 ```
 
 S-expressions over the chart's facts: signals, columns, 45° lines and column patterns written
-like tokens. **No loops, no variables, no model calls inside**, so a program can be checked,
+like tokens; v1 adds exits on targets and after N columns, held levels, relative strength
+against a benchmark (`(relative "SPY")`, `(rs-buy)`) and informing charts (`(inform ...)`). **No loops, no variables, no model calls inside**, so a program can be checked,
 formatted, diffed, replayed and judged. A `risk` form is required, and it may only tighten the
 hard limits. The one-page grammar doubles as the writer's prompt and as constrained decoding
 on a local model, and the checker tells the agent what to fix:
@@ -177,18 +201,23 @@ error 11:23 max-risk-pct 5 is out of range; expected above 0 and at most 1
 hint: a program may only tighten the hard limits
 ```
 
+Claude gets the same checker as the `dsl_validate` tool, with lints for parts that contradict
+each other or never fire; `norsty dsl check|fmt|show|grammar FILE.nrs` runs it from a shell.
+Similar programs come with `explain`, what each does in plain words.
+
 ## How it works
 
 ```text
   Alpaca (your keys) ─► norsty ingest ─► local store: Parquet bars and news, SQLite
                                                │
-     norsty_pnf (the book, chapter by chapter) ┼─► tokens: X7> O3< X5=, grep, alignment
-                                               ├─► Qdrant Edge: shapes (dense + BM25), news (hybrid)
+     norsty_pnf (the book) ─► the fact log ────┼─► tokens: X7> O3< X5=, grep, alignment
+                                               ├─► Qdrant Edge: shapes (dense + BM25), events,
+                                               │   programs, news (hybrid)
      lfn (typed LLM calls) ─► runtime (processes, quotas, one clock, a journal) ─► agents
      agents write Norsty Lisp (*.nrs)  ─► gates: checker → scenarios → simulation →
                                           held-out → emulator → shadow ─► autonomous paper
-                                               └─► MCP for Claude (norsty mcp)
-     Norsty (GPUI): Research · Agents, Company and Settings windows
+     norsty_api ─► norsty serve (JSON-RPC) ─► Norsty (GPUI): Research · Agents
+               └─► norsty mcp (the same methods, in tiers) ─► Claude Code
 ```
 
 A program reaches the paper account only after every gate says yes:
@@ -209,18 +238,21 @@ A program reaches the paper account only after every gate says yes:
   held-out stretches is indistinguishable from zero. Search is judged on finding the same
   shape, not on returns.
 - A blind LLM chart reader does **not** beat "always up" yet.
+- The book's advice to optimise box and reversal per stock (chapter 8), over the 100 largest
+  symbols with all **8,740 tries counted**: no symbol's best parameters beat the best of as
+  many tries by luck.
 - `pnf-trend` passed the gates on real history (2016–2023, then the held-out check):
   **+4.6% in eight years** with a far smaller drawdown than SPY. Small, and stated as such.
 
 ## The crates
 
-One Cargo workspace for the core (`crates/`) and one for the app (`terminal/`), so GPUI stays
-out of the core build. The map is in [docs/design/layout.md](docs/design/layout.md).
+One Cargo workspace with one lock: the core in `crates/`, the app in `terminal/`, out of the
+default members, so a plain `cargo build` or `cargo test` stays on the core. The map is in [docs/design/layout.md](docs/design/layout.md).
 
 | Crate | What it is |
 |-------|-----------|
 | `norsty_pnf` | Point & Figure after du Plessis, chapter by chapter |
-| `norsty_dsl` | Norsty Lisp: reader with spans, checker, formatter, interpreter on P&F events |
+| `norsty_dsl` | Norsty Lisp: reader with spans, checker with lints, formatter, `explain`, a program's identity, interpreter on the fact log |
 | `norsty_lfn` | LLM functions: typed I/O, manifests, schema-checked answers, a deterministic cache |
 | `norsty_local` | Local models: mistral.rs on Metal, decoding constrained by JSON Schema |
 | `norsty_runtime` | Agents as processes on tokio: syscalls, scheduling, quotas, signals, OTP-style supervisors |
@@ -236,8 +268,10 @@ out of the core build. The map is in [docs/design/layout.md](docs/design/layout.
 | `norsty_data` | The local store: Parquet in pure Rust, Arrow IPC caches, data versions |
 | `norsty_strategy` | Strategies and agents in plain Rust, with agent answers recorded for exact replay |
 | `norsty_charts` | One chart core, many renderers: a serde spec laid out into draw ops, SVG output, WASM |
+| `norsty_proto` | The wire types of the API: every answer and feed event, with generated schemas |
+| `norsty_api` | One core behind `serve`, MCP and the CLI: typed methods over the store, programs, search and the runtime |
 | `norsty_core` | Settings, secrets, tracing, bars, time and money types |
-| `norsty_cli` | The `norsty` binary: data, the live feed, P&F, programs, agents, the MCP server |
+| `norsty_cli` | The `norsty` binary: data, `serve`, P&F, programs, the optimisation, agents, the MCP server |
 
 ## Build from source
 
@@ -247,7 +281,7 @@ Needs Rust (stable). The app is macOS only; the core crates build anywhere.
 git clone https://github.com/northelks/norsty && cd norsty
 cargo build --release -p norsty_cli                    # the `norsty` binary
 target/release/norsty data demo /tmp/norsty-demo       # a synthetic market, no keys needed
-cd terminal && cargo run --release                     # the app (opens on the demo)
+cargo run --release -p norsty-terminal                 # the app (opens on the demo)
 ```
 
 With your own Alpaca keys in `.env` (see [.env.example](.env.example)):
@@ -257,7 +291,8 @@ target/release/norsty ingest run                       # download bars and news
 target/release/norsty tokens AAPL                      # the chart as tokens
 target/release/norsty grep 'X.= O.. X.>' --last 1      # a pattern over the universe
 target/release/norsty programs list                    # the agents' programs and their gates
-target/release/norsty mcp                              # the MCP server for Claude
+target/release/norsty dsl check strategies/pnf_trend.nrs  # the checker on a program
+target/release/norsty mcp --tier read                  # the MCP server for Claude
 ```
 
 `tools/ci.sh` runs what CI runs: fmt, clippy with warnings denied, the tests, cargo-deny and
@@ -281,23 +316,17 @@ Ihar Petushkou ([@northelks](https://github.com/northelks))
 
 ## License
 
-```text
-Copyright 2026 Ihar Petushkou
+Licensed under either of
 
-Licensed under the Apache License, Version 2.0 (the "License");
-you may not use this file except in compliance with the License.
-You may obtain a copy of the License at
+- Apache License, Version 2.0 ([LICENSE-APACHE](LICENSE-APACHE) or
+  <http://www.apache.org/licenses/LICENSE-2.0>)
+- MIT license ([LICENSE-MIT](LICENSE-MIT) or <http://opensource.org/licenses/MIT>)
 
-    http://www.apache.org/licenses/LICENSE-2.0
+at your option. The attribution is in [NOTICE](NOTICE).
 
-Unless required by applicable law or agreed to in writing, software
-distributed under the License is distributed on an "AS IS" BASIS,
-WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-See the License for the specific language governing permissions and
-limitations under the License.
-```
-
-The full text is in [LICENSE](LICENSE), the attribution in [NOTICE](NOTICE).
+Unless you explicitly state otherwise, any contribution intentionally submitted for
+inclusion in the work by you, as defined in the Apache-2.0 license, shall be dual licensed as
+above, without any additional terms or conditions.
 
 ## Disclaimer
 
@@ -324,7 +353,8 @@ A BROKER, AN INVESTMENT ADVISER OR A SOURCE OF TRADING SIGNALS.
    agents are experimental and are not judgements of any kind.
 
 5. No warranty; limitation of liability. THE SOFTWARE IS PROVIDED "AS IS",
-   WITHOUT WARRANTY OF ANY KIND, UNDER THE APACHE LICENSE, VERSION 2.0. THE
+   WITHOUT WARRANTY OF ANY KIND, UNDER THE MIT LICENSE OR THE APACHE LICENSE,
+   VERSION 2.0, AT THE USER'S OPTION. THE
    USER IS SOLELY RESPONSIBLE FOR ITS USE AND FOR ANY DECISION MADE WITH IT.
    TO THE EXTENT PERMITTED BY LAW, THE AUTHOR SHALL NOT BE LIABLE FOR ANY LOSS
    OR DAMAGE ARISING FROM THE SOFTWARE OR ITS USE.

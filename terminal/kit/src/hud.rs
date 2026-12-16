@@ -473,7 +473,7 @@ pub fn pnf_loader(
         id,
         Animation::new(std::time::Duration::from_millis(2400)).repeat(),
         move |d, k| {
-            let fill = progress.unwrap_or(k as f64) as f32;
+            let fill = progress.unwrap_or(f64::from(k)) as f32;
             d.child(
                 paint(move |b, w, _| {
                     let (x0, y0, wd, h) = origin(&b);

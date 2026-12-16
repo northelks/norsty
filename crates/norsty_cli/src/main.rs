@@ -3,30 +3,30 @@
 
 #![expect(
     clippy::disallowed_methods,
-    reason = "the commands work in the user's present; agents read time only through the runtime's clock (run_cmd, lab_agents)"
+    reason = "the commands work in the user's present; agents read time only through the runtime's clock (run_cmd, research_agents)"
 )]
 
 mod atlas_cmd;
 mod autonomy_cmd;
 mod backtest_cmd;
 mod backup;
-mod decisions;
 mod demo_broker;
 mod dsl_cmd;
 mod eval_cmd;
 mod feed;
 mod feed_demo;
-mod lab_agents;
-mod lab_cmd;
-mod lab_views;
 mod lfn_cmd;
 mod mcp;
 mod memory_cmd;
 mod news_cmd;
+mod optimise_cmd;
 mod paper_cmd;
 mod pnf_cmd;
 mod programs_cmd;
+mod research_agents;
+mod research_cmd;
 mod run_cmd;
+mod serve;
 mod shapes_cmd;
 mod sim_cmd;
 mod store_cmd;
@@ -75,10 +75,6 @@ enum Cmd {
         #[arg(long)]
         limit: Option<usize>,
     },
-    /// The Terminal's live link to Alpaca: commands on stdin, events on stdout as JSON
-    /// lines (the market data stream, snapshots, movers and the paper account); never
-    /// sends an order.
-    Feed,
     /// The bulk download: `norsty ingest run | status | start | pause | resume | stop |
     /// daily | iex --symbols A,B [--minutes] [--since D]`.
     Ingest {
@@ -99,17 +95,25 @@ enum Cmd {
     },
     /// A Point & Figure chart of a symbol from the local store: its last columns.
     Pnf(pnf_cmd::Args),
-    /// A small read-only MCP server over stdio for Claude: P&F readings and the scan.
-    Mcp,
+    /// The MCP server over stdio for Claude: `serve`'s methods as tools, within a tier.
+    Mcp(mcp::Args),
+    /// The core's interface for the Terminal: JSON-RPC 2.0 over stdio, one message a line;
+    /// `serve.methods` lists the methods.
+    Serve,
     /// Backtests the first strategy (pnf_trend) on a symbol from the local store; no orders.
     Backtest(backtest_cmd::Args),
-    /// A strategy crate's backtest per symbol as the Terminal's Lab draws it (JSON); no orders.
-    Lab(lab_cmd::Args),
-    /// Lab's experiments on seeded synthetic markets: perturb, walk.
+    /// A strategy's backtest per symbol as the Research section draws it (JSON); no orders.
+    /// `norsty lab` still works.
+    #[command(alias = "lab")]
+    Research(research_cmd::Args),
+    /// Experiments on seeded synthetic markets: perturb, walk.
     Sim(sim_cmd::Args),
     /// The small atlas: what followed each pattern and count over the universe, by box,
     /// reversal and regime, before 2023 and held out; every group a trial in the ledger.
     Atlas(atlas_cmd::Args),
+    /// The book's chapter-8 optimisation over the top of the universe: every grid point a
+    /// trial, the best against luck, the chosen parameters on the held-out bars.
+    Optimise(optimise_cmd::Args),
     /// The LLM functions' golden cases on each model: passed, cost, time.
     Eval(eval_cmd::Args),
     /// The agents' memory: facts as of a moment, recall by meaning, a run's memory rebuilt
@@ -217,17 +221,18 @@ fn main() -> anyhow::Result<()> {
         Cmd::Data { what, rest, days: _, symbols: _, json: _, tf, from, to, refresh, limit } => {
             store_cmd::run(&what, &store_cmd::Args { rest, tf, from, to, refresh, limit })
         }
-        Cmd::Feed => feed::run(),
         Cmd::Ingest { what, days, since, no_backfill, with_parent, symbols, minutes } => ingest(
             &what,
             &IngestArgs { days, since, backfill: !no_backfill, with_parent, symbols, minutes },
         ),
         Cmd::Pnf(args) => pnf_cmd::run(&args),
-        Cmd::Mcp => mcp::run(),
+        Cmd::Mcp(args) => mcp::run(&args),
+        Cmd::Serve => serve::run(),
         Cmd::Backtest(args) => backtest_cmd::run_cmd(&args),
-        Cmd::Lab(args) => lab_cmd::run_cmd(&args),
+        Cmd::Research(args) => research_cmd::run_cmd(&args),
         Cmd::Sim(args) => sim_cmd::run_cmd(&args),
         Cmd::Atlas(args) => atlas_cmd::run_cmd(&args),
+        Cmd::Optimise(args) => optimise_cmd::run_cmd(&args),
         Cmd::Eval(args) => eval_cmd::run_cmd(&args),
         Cmd::Memory(args) => memory_cmd::run_cmd(&args),
         Cmd::Dsl(args) => dsl_cmd::run_cmd(&args),
@@ -470,20 +475,18 @@ fn keys_cmd(what: &str, name: Option<&str>) -> anyhow::Result<()> {
     };
     match what {
         "list" => {
-            for (n, from) in norsty_core::config::Settings::key_sources() {
-                println!("{n:<22} {from}");
+            for key in norsty_api::Api::load().keys().keys {
+                println!("{:<22} {}", key.name, key.from);
             }
         }
         "set" => {
             let n = name.ok_or_else(|| {
                 anyhow::anyhow!("norsty keys set NAME (the value comes from stdin)")
             })?;
-            known(n)?;
             let mut value = String::new();
             std::io::stdin().read_line(&mut value)?;
-            let value = value.trim();
-            anyhow::ensure!(!value.is_empty(), "no value on stdin");
-            keys::set(n, value).map_err(anyhow::Error::msg)?;
+            anyhow::ensure!(!value.trim().is_empty(), "no value on stdin");
+            norsty_api::Api::load().set_key(n, &value)?;
             println!("{n}: stored in the Keychain");
         }
         "delete" => {
@@ -508,93 +511,52 @@ fn keys_cmd(what: &str, name: Option<&str>) -> anyhow::Result<()> {
     Ok(())
 }
 
-fn now_millis() -> i64 {
-    jiff::Timestamp::now().as_millisecond()
-}
-
-/// The accounts the kill switch reaches: the configured ones, and on a demo store the demo's
-/// (stage D4; its session copies the halt at each look).
-fn accounts_here() -> anyhow::Result<Vec<norsty_orders::AccountConf>> {
-    let mut accounts = norsty_orders::accounts::configured().map_err(anyhow::Error::msg)?;
-    let data = norsty_core::config::Settings::load().data;
-    if norsty_data::demo::is_demo(&data) {
-        accounts.push(norsty_orders::AccountConf::new(
-            &data,
-            "demo",
-            norsty_orders::Venue::Emu,
-            norsty_orders::Limits::emu(),
-        ));
-    }
-    Ok(accounts)
-}
-
 fn orders_halt(account: Option<String>, all: bool, reason: &str) -> anyhow::Result<()> {
-    let accounts = accounts_here()?;
-    let pick: Vec<&norsty_orders::AccountConf> = match (account, all) {
+    use norsty_api::control::Accounts;
+    let which = match (account, all) {
         (Some(_), true) => anyhow::bail!("an account or --all, not both"),
-        (Some(n), false) => {
-            vec![norsty_orders::accounts::find(&accounts, &n).map_err(anyhow::Error::msg)?]
-        }
-        (None, true) => accounts.iter().collect(),
-        (None, false) if accounts.len() == 1 => vec![&accounts[0]],
-        (None, false) => anyhow::bail!(
-            "several accounts ({}): name one or pass --all",
-            accounts.iter().map(|a| a.name.as_str()).collect::<Vec<_>>().join(", ")
-        ),
+        (Some(name), false) => Accounts::Named(name),
+        (None, true) => Accounts::All,
+        (None, false) => Accounts::TheOnly,
     };
-    for account in pick {
-        norsty_orders::accounts::halt(account, reason, now_millis())?;
-        println!(
-            "{} halted: {}",
-            account.name,
-            norsty_orders::accounts::halted(account).unwrap_or_default()
-        );
+    for halt in norsty_api::Api::load().halt(&which, reason)?.accounts {
+        println!("{} halted: {}", halt.account, halt.reason.unwrap_or_default());
     }
     Ok(())
 }
 
 fn orders_resume(account: Option<String>, all: bool, typed: Option<String>) -> anyhow::Result<()> {
-    let accounts = accounts_here()?;
-    let account = match (account, all) {
+    let api = norsty_api::Api::load();
+    let name = match (account, all) {
         (Some(_), true) => anyhow::bail!("an account or --all, not both"),
         (None, false) => anyhow::bail!("name the account, or pass --all"),
         (None, true) => {
-            anyhow::ensure!(
-                typed.as_deref().map(str::trim) == Some("RESUME ALL"),
-                "type RESUME ALL"
-            );
-            for a in accounts.iter().filter(|a| norsty_orders::accounts::halted(a).is_some()) {
-                norsty_orders::accounts::resume(
-                    a,
-                    &norsty_orders::accounts::resume_text(a),
-                    now_millis(),
-                )
-                .map_err(|e| anyhow::anyhow!("{e}"))?;
-                println!("{} resumed", a.name);
+            for name in api.resume_all(typed.as_deref().unwrap_or(""))?.accounts {
+                println!("{name} resumed");
             }
             return Ok(());
         }
         (Some(name), false) => name,
     };
-    let account = norsty_orders::accounts::find(&accounts, &account).map_err(anyhow::Error::msg)?;
+    let accounts = api.accounts()?;
+    let account = norsty_orders::accounts::find(&accounts, &name).map_err(anyhow::Error::msg)?;
     let Some(why) = norsty_orders::accounts::halted(account) else {
         println!("{} is not halted", account.name);
         return Ok(());
     };
-    let want = norsty_orders::accounts::resume_text(account);
     let typed = match typed {
         Some(t) => t,
         None => {
             eprintln!("{} is halted: {why}", account.name);
-            eprint!("type \"{want}\" to resume: ");
+            eprint!("type \"{}\" to resume: ", norsty_orders::accounts::resume_text(account));
             let mut line = String::new();
             std::io::stdin().read_line(&mut line)?;
             line
         }
     };
-    norsty_orders::accounts::resume(account, &typed, now_millis())
-        .map_err(|e| anyhow::anyhow!("{e}"))?;
-    println!("{} resumed", account.name);
+    if api.resume(&name, &typed)?.is_some() {
+        println!("{} resumed", account.name);
+    }
     Ok(())
 }
 

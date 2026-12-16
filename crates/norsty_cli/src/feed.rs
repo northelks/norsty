@@ -1,21 +1,22 @@
-//! `norsty feed`: the Terminal's live link to Alpaca (2026-11-30), one child process per
-//! open Terminal, all Alpaca and TLS code staying in the platform.
+//! The live link to Alpaca inside `norsty serve` (2026-11-30, a command of its own until
+//! A7), all Alpaca and TLS code staying in the platform.
 //!
-//! Commands come on stdin, one JSON object a line:
+//! Commands come from `serve`'s `market.*` calls, one JSON object each:
 //! - `{"realtime": ["AAPL", …]}`: the symbols on the market data stream (at most 30, the
 //!   free plan's limit); the rest are dropped from the stream.
 //! - `{"snapshots": ["MSFT", …]}`: one snapshot each (last price, day bar, previous close).
 //! - `{"movers": true}`: the day's gainers, the last 15 minutes' gainers and the most
 //!   traded by volume.
 //!
-//! Events go to stdout as JSON lines (`k` names the kind): `stream` (the stream's state),
+//! Events go to the sink `serve` set, which makes them notifications (`k` names the kind): `stream` (the stream's state),
 //! `t` (a trade, at most four a second per symbol), `b` (a finished minute bar), `snap`,
 //! `movers`, and every three seconds `account`, `positions` and `orders` of the paper
-//! account. Read only: the feed never sends an order. It ends when stdin closes.
+//! account. Read only: the feed never sends an order. It ends when its commands' sender goes.
 
 use std::collections::{BTreeSet, HashMap};
 use std::io::Write as _;
-use std::sync::Arc;
+use std::sync::mpsc::Receiver;
+use std::sync::{Arc, OnceLock};
 
 use norsty_alpaca::stream::{MarketStream, StreamEvent};
 use serde_json::{Value, json};
@@ -23,7 +24,20 @@ use std::sync::Mutex;
 
 const MAX_REALTIME: usize = 30;
 
+/// Where events go when not to stdout: `norsty serve` turns them into notifications.
+type Sink = Box<dyn Fn(&Value) + Send + Sync>;
+static SINK: OnceLock<Sink> = OnceLock::new();
+
+/// Sends the feed's events to `sink` from now on; `false` when a sink was set before.
+pub fn set_sink(sink: Sink) -> bool {
+    SINK.set(sink).is_ok()
+}
+
 pub(crate) fn emit(v: &Value) {
+    if let Some(sink) = SINK.get() {
+        sink(v);
+        return;
+    }
     let mut out = std::io::stdout().lock();
     // A closed pipe means the Terminal is gone; the stdin side ends the process.
     if writeln!(out, "{v}").and_then(|()| out.flush()).is_err() {
@@ -178,12 +192,13 @@ impl Http {
     }
 }
 
-pub fn run() -> anyhow::Result<()> {
+/// The feed on commands from `commands`, until their sender is gone.
+pub fn run_with(commands: Receiver<Value>) -> anyhow::Result<()> {
     let s = norsty_core::config::Settings::load();
     // A demo store plays its own synthetic session: live bars of real symbols would mix
     // into its charts.
     if norsty_data::demo::is_demo(&s.data) {
-        return crate::feed_demo::run(&s.data);
+        return crate::feed_demo::run(&s.data, &commands);
     }
     let Some((key, secret)) = s.alpaca_keys() else {
         emit(
@@ -203,18 +218,13 @@ pub fn run() -> anyhow::Result<()> {
     });
     let url = format!("{}/{}", s.stream_url.trim_end_matches('/'), s.feed);
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<Value>();
-    // Stdin on its own thread: a closed stdin (the Terminal quit) ends the feed.
+    // The commands into the runtime; when their sender goes, so does `tx`, and the loop ends.
     std::thread::spawn(move || {
-        use std::io::BufRead;
-        for line in std::io::stdin().lock().lines() {
-            let Ok(line) = line else { break };
-            if let Ok(v) = serde_json::from_str::<Value>(&line)
-                && tx.send(v).is_err()
-            {
+        while let Ok(v) = commands.recv() {
+            if tx.send(v).is_err() {
                 break;
             }
         }
-        std::process::exit(0);
     });
     rt.block_on(async move {
         let last: Arc<Mutex<HashMap<String, f64>>> = Arc::default();

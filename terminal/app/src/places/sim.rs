@@ -9,9 +9,9 @@ use std::rc::Rc;
 
 use gpui::{AnyElement, Context, div, prelude::*, px, relative};
 use nt_charts::{CandleOpts, CandleSnap, Fill, PnfOpts, PnfSnap, small};
+use nt_data::proto::gates::{Simulation, Step};
 use nt_kit::btn;
 use nt_kit::theme::{self as t, big, cap, num};
-use serde_json::Value;
 
 use super::page::Page;
 
@@ -84,52 +84,39 @@ struct Run {
     drawdown: Vec<f64>,
     /// `(bar, quantity, price)`.
     fills: Vec<(usize, f64, f64)>,
-    steps: Vec<Value>,
+    steps: Vec<Step>,
 }
 
-fn floats(v: &Value) -> Vec<f64> {
-    v.as_array().into_iter().flatten().map(|x| x.as_f64().unwrap_or(f64::NAN)).collect()
-}
-
-fn run_of(v: &Value) -> Run {
-    let t: Vec<i64> = v["t"].as_array().into_iter().flatten().filter_map(Value::as_i64).collect();
-    let (o, h, l, c) = (floats(&v["o"]), floats(&v["h"]), floats(&v["l"]), floats(&v["c"]));
-    let bars = (0..t.len().min(c.len()))
+fn run_of(v: &Simulation) -> Run {
+    let c = &v.close;
+    let bars = (0..v.time.len().min(c.len()))
         .map(|i| nt_data::Bar {
-            t: t[i],
-            o: o.get(i).copied().unwrap_or(c[i]),
-            h: h.get(i).copied().unwrap_or(c[i]),
-            l: l.get(i).copied().unwrap_or(c[i]),
+            t: v.time[i],
+            o: v.open.get(i).copied().unwrap_or(c[i]),
+            h: v.high.get(i).copied().unwrap_or(c[i]),
+            l: v.low.get(i).copied().unwrap_or(c[i]),
             c: c[i],
             v: 0.0,
         })
         .collect();
-    let splits = v["splits"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|s| Some((usize::try_from(s.get(0)?.as_u64()?).ok()?, s.get(1)?.as_f64()?)))
+    let splits = v
+        .splits
+        .iter()
+        .filter_map(|(bar, ratio)| Some((usize::try_from(*bar).ok()?, *ratio)))
         .collect();
-    let fills = v["fills"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|f| {
-            Some((
-                usize::try_from(f["bar"].as_u64()?).ok()?,
-                f["qty"].as_f64()?,
-                f["price"].as_f64()?,
-            ))
-        })
+    let fills = v
+        .fills
+        .iter()
+        .filter_map(|f| Some((usize::try_from(f.bar).ok()?, f.qty, f.price)))
         .collect();
     Run {
         bars,
         splits,
-        equity: floats(&v["equity"]),
-        bench: floats(&v["bench"]),
-        drawdown: floats(&v["drawdown"]),
+        equity: v.equity.clone(),
+        bench: v.bench.clone(),
+        drawdown: v.drawdown.clone(),
         fills,
-        steps: v["steps"].as_array().cloned().unwrap_or_default(),
+        steps: v.steps.clone(),
     }
 }
 
@@ -170,18 +157,18 @@ pub fn simulation(p: &mut Page, cx: &mut Context<Page>) -> AnyElement {
         p.nums.remove("sim_at");
         p.fetch("sim", vec!["sim".into(), sym.clone()], cx);
     }
+    let answer = p.read::<Simulation>("sim");
     if let Some(e) = p.failed("sim") {
         return cap(e.to_string(), 11.0, t::down_c()).into_any_element();
     }
-    let Some(v) = p.got("sim") else {
+    let Some(v) = answer else {
         return cap(format!("running pnf_trend on {sym}…"), 11.0, t::dim()).into_any_element();
     };
-    let run = run_of(v);
+    let run = run_of(&v);
     if run.bars.is_empty() {
         return cap(format!("no daily bars of {sym}"), 11.0, t::dim()).into_any_element();
     }
-    let chart = v["chart"].clone();
-    let metrics = v["metrics"].clone();
+    let (chart, metrics) = (&v.chart, v.metrics);
     let last = run.bars.len() - 1;
     let at = (p.num("sim_at", last as f64) as usize).min(last);
     let (bars, factor) = as_of(&run, at);
@@ -201,9 +188,9 @@ pub fn simulation(p: &mut Page, cx: &mut Context<Page>) -> AnyElement {
     let bars = Rc::new(bars);
     let px_now = bars.last().map_or(0.0, |b| b.c);
     let po = PnfOpts {
-        box_size: chart["box"].as_f64().unwrap_or(1.0),
-        reversal: chart["reversal"].as_i64().unwrap_or(3),
-        method: if chart["method"] == "Close" {
+        box_size: chart.box_size,
+        reversal: chart.reversal,
+        method: if chart.method == "Close" {
             norsty_pnf::Method::Close
         } else {
             norsty_pnf::Method::HighLow
@@ -233,18 +220,11 @@ pub fn simulation(p: &mut Page, cx: &mut Context<Page>) -> AnyElement {
     let decisions: Vec<(usize, String)> = run
         .steps
         .iter()
-        .filter(|s| !s["target"].is_null())
         .filter_map(|s| {
-            let bar = s["bar"].as_u64()? as usize;
-            let note = s["notes"][0].as_str().unwrap_or("").to_owned();
-            Some((
-                bar,
-                format!(
-                    "{} → {:.0}% · {note}",
-                    date(run.bars.get(bar)?.t),
-                    s["target"].as_f64()? * 100.0
-                ),
-            ))
+            let target = s.target?;
+            let bar = usize::try_from(s.bar).ok()?;
+            let note = s.notes.first().cloned().unwrap_or_default();
+            Some((bar, format!("{} → {:.0}% · {note}", date(run.bars.get(bar)?.t), target * 100.0)))
         })
         .collect();
 
@@ -263,7 +243,7 @@ pub fn simulation(p: &mut Page, cx: &mut Context<Page>) -> AnyElement {
                 "pnf_trend · {} × {} {} · bar {at} of {last} · P&F of the {:.1} years to the bar",
                 po.box_size,
                 po.reversal,
-                chart["method"].as_str().unwrap_or(""),
+                chart.method,
                 window as f64 / 252.0
             ),
             9.5,
@@ -285,10 +265,10 @@ pub fn simulation(p: &mut Page, cx: &mut Context<Page>) -> AnyElement {
         format!(
             "AS OF THE BAR · EQUITY {eq_now:.0} · DRAWDOWN {:.1}% · WHOLE RUN: {} TRADES · RETURN {:+.1}% · SHARPE {:.2} · MAX DRAWDOWN {:.1}%",
             dd_now * 100.0,
-            metrics["trades"],
-            metrics["total_return"].as_f64().unwrap_or(0.0) * 100.0,
-            metrics["sharpe"].as_f64().unwrap_or(0.0),
-            metrics["max_drawdown"].as_f64().unwrap_or(0.0) * 100.0,
+            metrics.trades,
+            metrics.total_return * 100.0,
+            metrics.sharpe,
+            metrics.max_drawdown * 100.0,
         ),
         9.5,
         t::dim(),

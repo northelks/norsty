@@ -474,3 +474,59 @@ async fn a_spent_quota_hands_the_call_to_the_fallback_model() {
     assert!(primary.asked().is_empty(), "the spent quota kept the primary model out");
     assert_eq!(local.asked().len(), 1);
 }
+
+/// A world with two headlines: one known an hour ago, one a day from now.
+#[derive(Debug, Default)]
+struct News {
+    asked: std::sync::Mutex<Vec<(i64, i64)>>,
+}
+
+impl norsty_runtime::world::World for News {
+    fn bars(
+        &self,
+        symbol: &str,
+        _tf: &str,
+        _as_of_ms: i64,
+    ) -> Result<norsty_core::bars::Bars, String> {
+        Err(format!("no bars of {symbol}"))
+    }
+
+    fn headlines(
+        &self,
+        _symbol: &str,
+        since_ms: i64,
+        as_of_ms: i64,
+    ) -> Result<Vec<String>, String> {
+        self.asked.lock().map_err(|e| e.to_string())?.push((since_ms, as_of_ms));
+        let hour = 3_600_000;
+        let known = [(as_of_ms - hour, "known"), (as_of_ms + 24 * hour, "later")];
+        Ok(known
+            .iter()
+            .filter(|(at, _)| (since_ms..=as_of_ms).contains(at))
+            .map(|(_, text)| (*text).to_owned())
+            .collect())
+    }
+}
+
+#[tokio::test]
+async fn headlines_are_read_as_of_the_runtime_now_and_need_search() {
+    let world = Arc::new(News::default());
+    let runner = Runner::new(Cache::memory(), Mode::Auto);
+    let rt = Runtime::new(Arc::new(runner), world.clone(), Quotas::default());
+    let bare = rt.spawn(spec("bare"), None, |ctx| async move {
+        match ctx.headlines("AAPL", 14).await {
+            Err(SysError::NoCapability(Capability::Search)) => Ok(()),
+            other => Err(format!("{other:?}")),
+        }
+    });
+    assert_eq!(rt.wait(bare).await, Some(Exit::Normal));
+    let reader = rt.spawn(spec("reader").with(Capability::Search), None, |ctx| async move {
+        let got = ctx.headlines("AAPL", 14).await.map_err(|e| e.to_string())?;
+        if got == ["known"] { Ok(()) } else { Err(format!("{got:?}")) }
+    });
+    assert_eq!(rt.wait(reader).await, Some(Exit::Normal));
+    let asked = world.asked.lock().unwrap().clone();
+    assert_eq!(asked.len(), 1);
+    let (since, as_of) = asked[0];
+    assert_eq!(as_of - since, 14 * 86_400_000);
+}

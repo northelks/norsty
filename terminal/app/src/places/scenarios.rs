@@ -6,17 +6,16 @@ use std::rc::Rc;
 
 use gpui::{AnyElement, Context, div, prelude::*, px};
 use nt_charts::{Fill, PnfOpts, PnfSnap};
+use nt_data::proto::gates::{Case, Scenarios};
 use nt_kit::theme::{self as t, cap, num};
-use serde_json::Value;
 
 use super::page::Page;
 
 /// A made-up first day for the cases' bars (2001-01-02, a day a bar).
 const FIRST_DAY: i64 = 978_393_600;
 
-fn case_view(case: &Value) -> gpui::Div {
-    let closes: Vec<f64> =
-        case["c"].as_array().into_iter().flatten().filter_map(Value::as_f64).collect();
+fn case_view(case: &Case) -> gpui::Div {
+    let closes: Vec<f64> = case.close.clone().unwrap_or_default();
     let bars: Vec<nt_data::Bar> = closes
         .iter()
         .enumerate()
@@ -29,12 +28,12 @@ fn case_view(case: &Value) -> gpui::Div {
             v: 0.0,
         })
         .collect();
-    let decisions = case["decisions"].as_array().cloned().unwrap_or_default();
+    let decisions = case.decisions.clone().unwrap_or_default();
     let fills: Vec<Fill> = decisions
         .iter()
         .filter_map(|d| {
-            let bar = d["bar"].as_u64()? as usize;
-            let target = d["target"].as_f64()?;
+            let bar = usize::try_from(d.bar).ok()?;
+            let target = d.target;
             Some(Fill {
                 t: bars.get(bar)?.t,
                 price: *closes.get(bar)?,
@@ -61,20 +60,21 @@ fn case_view(case: &Value) -> gpui::Div {
         ..Default::default()
     });
     // What the trace said at each decision.
-    let steps = case["steps"].as_array().cloned().unwrap_or_default();
-    let said = decisions.iter().filter_map(|d| {
-        let bar = d["bar"].as_u64()?;
-        let step = steps.iter().find(|s| s["bar"].as_u64() == Some(bar))?;
-        let notes: Vec<&str> =
-            step["notes"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
-        Some(format!(
-            "bar {bar} · column {} ({}) → {:.0}% · {}",
-            step["columns"],
-            step["last_column"].as_str().unwrap_or(""),
-            d["target"].as_f64().unwrap_or(0.0) * 100.0,
-            notes.join("; ")
-        ))
-    });
+    let steps = case.steps.clone().unwrap_or_default();
+    let said: Vec<String> = decisions
+        .iter()
+        .filter_map(|d| {
+            let step = steps.iter().find(|s| s.bar == d.bar)?;
+            Some(format!(
+                "bar {} · column {} ({}) → {:.0}% · {}",
+                d.bar,
+                step.columns,
+                step.last_column,
+                d.target * 100.0,
+                step.notes.join("; ")
+            ))
+        })
+        .collect();
     let chart = div()
         .w(px(620.))
         .flex_shrink_0()
@@ -90,22 +90,14 @@ fn case_view(case: &Value) -> gpui::Div {
         .flex_col()
         .gap(px(6.))
         .child(cap("THE CASE", 9.0, t::faint()))
-        .child(num(
-            format!(
-                "{} · {} arrival",
-                case["tokens"].as_str().unwrap_or(""),
-                case["arrival"].as_str().unwrap_or("")
-            ),
-            13.0,
-            t::text(),
-        ))
+        .child(num(format!("{} · {} arrival", case.tokens, case.arrival), 13.0, t::text()))
         .child(div().pt(px(12.)).child(cap(
             "WHAT THE TRACE SAID AT EACH DECISION",
             9.0,
             t::faint(),
         )))
-        .children(case["error"].as_str().map(|e| num(e.to_owned(), 11.0, t::down_c())))
-        .children(said.map(|s| {
+        .children(case.error.as_ref().map(|e| num(e.clone(), 11.0, t::down_c())))
+        .children(said.into_iter().map(|s| {
             div()
                 .p(px(8.))
                 .border_l_2()
@@ -122,15 +114,16 @@ pub fn scenarios(p: &mut Page, cx: &mut Context<Page>) -> AnyElement {
         p.strs.insert("scenarios_for", "pnf_trend".into());
         p.fetch("scenarios", vec!["scenarios".into()], cx);
     }
+    let answer = p.read::<Scenarios>("scenarios");
     if let Some(e) = p.failed("scenarios") {
         return cap(e.to_string(), 11.0, t::down_c()).into_any_element();
     }
-    let Some(v) = p.got("scenarios") else {
+    let Some(v) = answer else {
         return cap("running the cases…", 11.0, t::dim()).into_any_element();
     };
-    let cases = v["cases"].as_array().cloned().unwrap_or_default();
+    let cases = &v.cases;
     let picked = p.picked.unwrap_or(0).min(cases.len().saturating_sub(1));
-    let all_ok = v["passed"].as_u64() == Some(cases.len() as u64);
+    let all_ok = v.passed == cases.len() as u64;
     let list = div()
         .w(px(480.))
         .flex_shrink_0()
@@ -138,12 +131,7 @@ pub fn scenarios(p: &mut Page, cx: &mut Context<Page>) -> AnyElement {
         .flex_col()
         .gap(px(2.))
         .child(cap(
-            format!(
-                "{} · {} OF {} PASS",
-                v["strategy"].as_str().unwrap_or("").to_uppercase(),
-                v["passed"],
-                cases.len()
-            ),
+            format!("{} · {} OF {} PASS", v.strategy.to_uppercase(), v.passed, cases.len()),
             10.0,
             if all_ok { t::up_c() } else { t::down_c() },
         ))
@@ -153,7 +141,7 @@ pub fn scenarios(p: &mut Page, cx: &mut Context<Page>) -> AnyElement {
             t::faint(),
         )))
         .children(cases.iter().enumerate().map(|(i, c)| {
-            let ok = c["ok"].as_bool() == Some(true);
+            let ok = c.ok;
             let colour = if ok { t::up_c() } else { t::down_c() };
             div()
                 .id(("scenario", i))
@@ -171,7 +159,7 @@ pub fn scenarios(p: &mut Page, cx: &mut Context<Page>) -> AnyElement {
                 }))
                 .child(div().w(px(8.)).h(px(8.)).bg(colour))
                 .child(num(if ok { "PASS" } else { "FAIL" }.to_owned(), 10.0, colour))
-                .child(num(c["name"].as_str().unwrap_or("").to_owned(), 11.0, t::text()))
+                .child(num(c.name.clone(), 11.0, t::text()))
         }));
     div()
         .size_full()

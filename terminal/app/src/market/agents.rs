@@ -5,14 +5,11 @@
 //! the column).
 
 use gpui::{AnyElement, Context, Hsla, div, prelude::*, px};
+use nt_data::proto::agents::LogRow;
+use nt_data::proto::programs::{Direction, Thesis, ThesisStatus};
 use nt_kit::theme::{self as t, cap, num};
-use serde_json::Value;
 
 use super::Market;
-
-fn s(v: &Value) -> String {
-    v.as_str().unwrap_or("").to_owned()
-}
 
 fn state_colour(state: &str) -> Hsla {
     match state {
@@ -42,23 +39,19 @@ impl Market {
         let sym = h.symbol.clone();
         let agents = h.agents.clone();
         let running = agents.iter().filter(|a| a.active()).count();
-        let auto = h.views.get("autonomy").cloned().unwrap_or(Value::Null);
-        let auto_on = auto["switch"]["on"] == true;
-        let in_mode: Vec<String> =
-            auto["programs"].as_array().into_iter().flatten().map(s).collect();
-        let owner = auto["owners"][&sym].as_str().map(str::to_owned);
-        let theses: Vec<Value> = h
-            .views
-            .get("theses")
-            .and_then(|v| v["theses"].as_array().cloned())
-            .unwrap_or_default()
-            .into_iter()
-            .filter(|th| th["symbol"] == sym.as_str())
-            .take(3)
+        let auto_on = h.views.autonomous();
+        let in_mode = h.views.in_mode().to_vec();
+        let owner = h.views.owner(&sym).map(str::to_owned);
+        let theses: Vec<Thesis> =
+            h.views.theses.iter().filter(|th| th.symbol == sym).take(3).cloned().collect();
+        let on_symbol: Vec<LogRow> = h
+            .agent_log
+            .iter()
+            .filter(|r| r.symbol.as_deref() == Some(sym.as_str()))
+            .take(5)
+            .cloned()
             .collect();
-        let on_symbol: Vec<Value> =
-            h.agent_log.iter().filter(|r| r["symbol"] == sym.as_str()).take(5).cloned().collect();
-        let live: Vec<Value> = h.agent_log.iter().take(24).cloned().collect();
+        let live: Vec<LogRow> = h.agent_log.iter().take(24).cloned().collect();
         let never = agents.iter().filter(|a| a.runs == 0 && !a.active()).count();
 
         let top = div()
@@ -138,11 +131,11 @@ impl Market {
                     )))
             }),
         );
-        let row = |i: usize, r: &Value, with_sym: bool, cx: &mut Context<Self>| {
-            let at = r["at"].as_i64().unwrap_or(0);
-            let rs = r["symbol"].as_str().map(str::to_owned);
-            let title = s(&r["title"]);
-            let text = s(&r["text"]);
+        let row = |i: usize, r: &LogRow, with_sym: bool, cx: &mut Context<Self>| {
+            let at = r.at;
+            let rs = r.symbol.clone();
+            let title = r.title.clone();
+            let text = r.text.clone();
             div()
                 .id(("side-log", i + if with_sym { 1000 } else { 0 }))
                 .flex()
@@ -162,7 +155,7 @@ impl Market {
                         .flex()
                         .gap(px(6.))
                         .child(num(t::hm(at), 9.0, t::faint()))
-                        .child(num(s(&r["agent"]), 9.5, t::agent()))
+                        .child(num(r.agent.clone(), 9.5, t::agent()))
                         .child(div().flex_1().overflow_hidden().child(num(
                             title,
                             9.5,
@@ -186,12 +179,12 @@ impl Market {
             .flex_col()
             .children(owner.map(|p| num(format!("held by {p}"), 10.0, t::up_c())))
             .children(theses.iter().map(|th| {
-                let st = s(&th["status"]);
-                let c = match st.as_str() {
-                    "confirmed" => t::up_c(),
-                    "invalidated" => t::down_c(),
-                    _ => t::dim(),
+                let c = match th.status {
+                    ThesisStatus::Confirmed => t::up_c(),
+                    ThesisStatus::Invalidated => t::down_c(),
+                    ThesisStatus::Pending => t::dim(),
                 };
+                let up = th.direction == Direction::Up;
                 div()
                     .flex()
                     .flex_col()
@@ -201,20 +194,16 @@ impl Market {
                             .flex()
                             .gap(px(6.))
                             .child(cap(
-                                format!("THESIS {}", s(&th["direction"]).to_uppercase()),
+                                if up { "THESIS UP" } else { "THESIS DOWN" },
                                 8.5,
-                                if th["direction"] == "up" { t::up_c() } else { t::down_c() },
+                                if up { t::up_c() } else { t::down_c() },
                             ))
-                            .child(num(
-                                t::date(th["made_ms"].as_i64().unwrap_or(0) / 1000),
-                                9.0,
-                                t::faint(),
-                            ))
+                            .child(num(t::date(th.made_ms / 1000), 9.0, t::faint()))
                             .child(div().flex_1())
-                            .child(cap(st, 8.5, c)),
+                            .child(cap(th.status.name(), 8.5, c)),
                     )
                     .child(t::body(
-                        s(&th["claim"]).chars().take(160).collect::<String>(),
+                        th.claim.chars().take(160).collect::<String>(),
                         9.5,
                         t::text_a(0.7),
                     ))

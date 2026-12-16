@@ -194,3 +194,67 @@ impl Writer {
         Ok(done)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use norsty_data::pq::{Col, Frame, WriteOpts};
+
+    fn news_file(path: &Path, items: &[(i64, &str, &str, &str)]) {
+        let headlines = Col::Str(items.iter().map(|i| Some(i.2.to_owned())).collect());
+        let urls = Col::Str(items.iter().map(|i| Some(i.3.to_owned())).collect());
+        let frame = Frame::new()
+            .with("id", Col::I64(items.iter().map(|i| Some(i.0)).collect()))
+            .with(
+                "available_at",
+                Col::I64(items.iter().map(|i| Some(1_700_000_000 + i.0)).collect()),
+            )
+            .with("created_at", Col::I64(items.iter().map(|i| Some(1_700_000_000 + i.0)).collect()))
+            .with("symbols", Col::List(items.iter().map(|i| Some(vec![i.1.to_owned()])).collect()))
+            .with("source", Col::Str(vec![Some("wire".to_owned()); items.len()]))
+            .with("headline", headlines)
+            .with("summary", Col::Str(vec![Some("more words".to_owned()); items.len()]))
+            .with("url", urls);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        norsty_data::pq::write(path, &frame, WriteOpts::default()).unwrap();
+    }
+
+    /// A sync adds the new files' items once, keeps only safe links, and embeds them as unit
+    /// vectors, a symbol at a time when asked.
+    #[test]
+    fn sync_adds_once_and_embed_fills_vectors() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("news");
+        news_file(
+            &root.join("AAPL/2024-01.parquet"),
+            &[
+                (1, "AAPL", "Apple ships", "https://example.com/a"),
+                (2, "AAPL", "Apple again", "javascript:alert(1)"),
+            ],
+        );
+        news_file(&root.join("MSFT/2024-01.parquet"), &[(3, "MSFT", "Microsoft news", "")]);
+        let writer = Writer::open(dir.path()).unwrap();
+        assert_eq!(writer.sync(&root).unwrap(), json!({"files": 2, "added": 3}));
+        assert_eq!(writer.sync(&root).unwrap(), json!({"files": 0, "added": 0}), "a second sync");
+        let url = |id: i64| -> Option<String> {
+            writer
+                .db
+                .query_row("SELECT url FROM items WHERE id = ?1", params![id], |r| r.get(0))
+                .unwrap()
+        };
+        assert_eq!(url(1).as_deref(), Some("https://example.com/a"));
+        assert_eq!(url(2), None, "an unsafe link is dropped");
+        let embedder = crate::HashedWords;
+        assert_eq!(writer.embed(&embedder, &["MSFT".to_owned()], 0, 10).unwrap(), 1);
+        assert_eq!(writer.embed(&embedder, &[], 0, 10).unwrap(), 2);
+        assert_eq!(writer.embed(&embedder, &[], 0, 10).unwrap(), 0, "embedded twice");
+        let blob: Vec<u8> =
+            writer.db.query_row("SELECT vec FROM emb WHERE id = 1", [], |r| r.get(0)).unwrap();
+        let norm: f32 = blob
+            .chunks(2)
+            .map(|b| half::f16::from_le_bytes([b[0], b[1]]).to_f32().powi(2))
+            .sum::<f32>()
+            .sqrt();
+        assert!((norm - 1.0).abs() < 1e-2, "{norm}");
+    }
+}

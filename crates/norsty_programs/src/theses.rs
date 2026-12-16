@@ -80,6 +80,10 @@ pub struct Thesis {
     pub lesson: Option<String>,
     /// Made in the held-out period: its lesson stays away from writing agents.
     pub held_out: bool,
+    /// The earlier thesis whose lesson this one's repeats in meaning: it strengthens that
+    /// lesson instead of standing beside it.
+    #[serde(default)]
+    pub repeats: Option<i64>,
 }
 
 /// A thesis to keep.
@@ -134,10 +138,24 @@ CREATE TABLE IF NOT EXISTS theses (
     id INTEGER PRIMARY KEY AUTOINCREMENT, symbol TEXT NOT NULL, direction TEXT NOT NULL,
     claim TEXT NOT NULL, columns INTEGER NOT NULL, days INTEGER NOT NULL, author TEXT NOT NULL,
     made_ms INTEGER NOT NULL, made_close REAL NOT NULL, status TEXT NOT NULL,
-    audited_ms INTEGER, moved_boxes REAL, lesson TEXT, held_out INTEGER NOT NULL);
+    audited_ms INTEGER, moved_boxes REAL, lesson TEXT, held_out INTEGER NOT NULL,
+    repeats INTEGER);
 ";
 
-const COLUMNS: &str = "id, symbol, direction, claim, columns, days, author, made_ms, made_close, status, audited_ms, moved_boxes, lesson, held_out";
+/// Brings a store made before a column was added up to [`SCHEMA`].
+pub(crate) fn migrate(db: &rusqlite::Connection) -> rusqlite::Result<()> {
+    let has_repeats: bool = db.query_row(
+        "SELECT COUNT(*) > 0 FROM pragma_table_info('theses') WHERE name = 'repeats'",
+        [],
+        |r| r.get(0),
+    )?;
+    if !has_repeats {
+        db.execute_batch("ALTER TABLE theses ADD COLUMN repeats INTEGER;")?;
+    }
+    Ok(())
+}
+
+const COLUMNS: &str = "id, symbol, direction, claim, columns, days, author, made_ms, made_close, status, audited_ms, moved_boxes, lesson, held_out, repeats";
 
 fn row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Thesis> {
     let direction: String = r.get(2)?;
@@ -157,6 +175,7 @@ fn row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Thesis> {
         moved_boxes: r.get(11)?,
         lesson: r.get(12)?,
         held_out: r.get::<_, i64>(13)? != 0,
+        repeats: r.get(14)?,
     })
 }
 
@@ -197,25 +216,43 @@ impl Store {
         })
     }
 
-    /// Closes a thesis with its verdict and lesson.
+    /// Closes a thesis with its verdict and lesson; `repeats` names the earlier thesis whose
+    /// lesson this one repeats ([`Store::lessons_to_repeat`]).
     pub fn audit_thesis(
         &self,
         id: i64,
         verdict: Verdict,
         lesson: &str,
+        repeats: Option<i64>,
         at_ms: i64,
     ) -> Result<(), StoreError> {
         self.with_db(|db| {
             db.execute(
-                "UPDATE theses SET status = ?2, moved_boxes = ?3, lesson = ?4, audited_ms = ?5 WHERE id = ?1",
-                params![id, verdict.status.name(), verdict.moved_boxes, lesson, at_ms],
+                "UPDATE theses SET status = ?2, moved_boxes = ?3, lesson = ?4, audited_ms = ?5, repeats = ?6 WHERE id = ?1",
+                params![id, verdict.status.name(), verdict.moved_boxes, lesson, at_ms, repeats],
             )?;
             Ok(())
         })
     }
 
+    /// The lessons a new lesson of `id` may repeat: those of theses audited by `now_ms` that
+    /// repeat none, on the same side of the held-out line as `id` (a held-out lesson never
+    /// strengthens one a writer reads, nor hides behind one), with their thesis ids.
+    pub fn lessons_to_repeat(
+        &self,
+        id: i64,
+        now_ms: i64,
+    ) -> Result<Vec<(i64, String)>, StoreError> {
+        self.with_db(|db| {
+            let mut st = db.prepare(
+                "SELECT id, lesson FROM theses WHERE lesson IS NOT NULL AND repeats IS NULL AND audited_ms <= ?2 AND id != ?1 AND held_out = (SELECT held_out FROM theses WHERE id = ?1) ORDER BY audited_ms DESC",
+            )?;
+            st.query_map(params![id, now_ms], |r| Ok((r.get(0)?, r.get(1)?)))?.collect()
+        })
+    }
+
     /// Lessons a writing agent may read: audited by `now_ms`, from theses made before the
-    /// held-out period, newest first.
+    /// held-out period, newest first; a lesson others repeated says how often it was seen.
     pub fn lessons_for_writers(
         &self,
         now_ms: i64,
@@ -223,12 +260,13 @@ impl Store {
     ) -> Result<Vec<String>, StoreError> {
         self.with_db(|db| {
             let mut st = db.prepare(
-                "SELECT symbol, direction, status, moved_boxes, lesson FROM theses WHERE held_out = 0 AND lesson IS NOT NULL AND audited_ms <= ?1 ORDER BY audited_ms DESC LIMIT ?2",
+                "SELECT t.symbol, t.direction, t.status, t.moved_boxes, t.lesson, (SELECT COUNT(*) FROM theses r WHERE r.repeats = t.id AND r.held_out = 0 AND r.audited_ms <= ?1) FROM theses t WHERE t.held_out = 0 AND t.lesson IS NOT NULL AND t.repeats IS NULL AND t.audited_ms <= ?1 ORDER BY t.audited_ms DESC LIMIT ?2",
             )?;
             st.query_map(params![now_ms, i64::try_from(limit).unwrap_or(i64::MAX)], |r| {
-                let (symbol, direction, status, moved, lesson): (String, String, String, f64, String) =
-                    (r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?);
-                Ok(format!("{symbol} {direction}: {status} ({moved:+.1} boxes). {lesson}"))
+                let (symbol, direction, status, moved, lesson, again): (String, String, String, f64, String, i64) =
+                    (r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?);
+                let seen = if again > 0 { format!(" (seen {} times)", again + 1) } else { String::new() };
+                Ok(format!("{symbol} {direction}: {status} ({moved:+.1} boxes). {lesson}{seen}"))
             })?
             .collect()
         })
@@ -264,13 +302,73 @@ mod tests {
         let late = store.add_thesis(&make(day((2025, 3, 3)) * 1000)).unwrap();
         let v = verdict(Direction::Up, 100.0, 103.0, 1.0);
         let now = day((2026, 1, 1)) * 1000;
-        store.audit_thesis(early, v, "breakouts held in 2020", now).unwrap();
-        store.audit_thesis(late, v, "breakouts held in 2025", now).unwrap();
+        store.audit_thesis(early, v, "breakouts held in 2020", None, now).unwrap();
+        store.audit_thesis(late, v, "breakouts held in 2025", None, now).unwrap();
         let lessons = store.lessons_for_writers(now, 10).unwrap();
         assert_eq!(lessons.len(), 1, "{lessons:?}");
         assert!(lessons[0].contains("2020"));
         assert!(store.thesis(late).unwrap().unwrap().held_out);
         assert!(store.pending_theses(now).unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_store_made_before_repeats_gains_the_column() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("programs.db");
+        {
+            let db = rusqlite::Connection::open(&path).unwrap();
+            db.execute_batch(
+                "CREATE TABLE theses (
+                id INTEGER PRIMARY KEY AUTOINCREMENT, symbol TEXT NOT NULL, direction TEXT NOT NULL,
+                claim TEXT NOT NULL, columns INTEGER NOT NULL, days INTEGER NOT NULL, author TEXT NOT NULL,
+                made_ms INTEGER NOT NULL, made_close REAL NOT NULL, status TEXT NOT NULL,
+                audited_ms INTEGER, moved_boxes REAL, lesson TEXT, held_out INTEGER NOT NULL);
+                INSERT INTO theses (symbol, direction, claim, columns, days, author, made_ms, made_close, status, held_out)
+                VALUES ('SPY', 'up', 'up', 3, 20, 'researcher', 0, 100.0, 'pending', 0);",
+            )
+            .unwrap();
+        }
+        let store = Store::open(&path).unwrap();
+        let theses = store.theses().unwrap();
+        assert_eq!(theses.len(), 1);
+        assert_eq!(theses[0].repeats, None);
+        // A second open finds the column there.
+        drop(store);
+        assert!(Store::open(&path).is_ok());
+    }
+
+    #[test]
+    fn a_repeated_lesson_strengthens_the_first() {
+        let store = Store::in_memory().unwrap();
+        let make = |made_ms| NewThesis {
+            symbol: "SPY".into(),
+            direction: Direction::Up,
+            claim: "up".into(),
+            columns: 3,
+            days: 20,
+            author: "researcher".into(),
+            made_ms,
+            made_close: 100.0,
+        };
+        let v = verdict(Direction::Up, 100.0, 103.0, 1.0);
+        let now = day((2026, 1, 1)) * 1000;
+        let first = store.add_thesis(&make(day((2020, 3, 2)) * 1000)).unwrap();
+        let second = store.add_thesis(&make(day((2020, 4, 1)) * 1000)).unwrap();
+        let held_out = store.add_thesis(&make(day((2025, 3, 3)) * 1000)).unwrap();
+        store.audit_thesis(first, v, "one-box breakouts fail", None, now).unwrap();
+        assert_eq!(
+            store.lessons_to_repeat(second, now).unwrap(),
+            vec![(first, "one-box breakouts fail".to_owned())]
+        );
+        // A held-out thesis may not strengthen a lesson a writer reads.
+        assert!(store.lessons_to_repeat(held_out, now).unwrap().is_empty());
+        store.audit_thesis(second, v, "one-box breakouts fail again", Some(first), now).unwrap();
+        let lessons = store.lessons_for_writers(now, 10).unwrap();
+        assert_eq!(lessons.len(), 1, "{lessons:?}");
+        assert!(lessons[0].ends_with("one-box breakouts fail (seen 2 times)"), "{lessons:?}");
+        // The repeating thesis is itself no candidate.
+        let third = store.add_thesis(&make(day((2020, 5, 1)) * 1000)).unwrap();
+        assert_eq!(store.lessons_to_repeat(third, now).unwrap().len(), 1);
     }
 
     #[test]
@@ -290,6 +388,7 @@ mod tests {
             moved_boxes: None,
             lesson: None,
             held_out: false,
+            repeats: None,
         };
         assert!(!due(&t, 2, 86_400_000));
         assert!(due(&t, 3, 86_400_000));

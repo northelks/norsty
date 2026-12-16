@@ -65,6 +65,7 @@ pub fn golden() -> Vec<Case<ExplainSignal>> {
             tokens: "X4. O3. X6> O3> X7> O5< ".trim().split(' ').map(str::to_owned).collect(),
             events: vec![(0, "Double".into(), "sell".into())],
             trend: "bull".into(),
+            analogues: Vec::new(),
         },
         expect: |e| {
             if e.with_trend {

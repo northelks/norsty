@@ -68,8 +68,40 @@ pub struct ColumnInfo {
     pub col: usize,
 }
 
+/// Which way up the charts are drawn: the flip (chapter 6) turns them upside down so the
+/// user reads the shape without the bias of knowing which way is up.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Orientation {
+    Upright,
+    Flipped,
+}
+
+/// The trading chart read with its informing charts on one clock (chapter 6).
+#[derive(Debug, Clone, Default)]
+pub struct Horizons {
+    /// Each chart's name and the trend of its standing main line, if one stands.
+    pub trends: Vec<(String, Option<norsty_pnf::trendlines::Trend>)>,
+    /// Open targets two or more charts agree on: side, mean price, how many charts.
+    pub shared: Vec<(norsty_pnf::patterns::Side, f64, usize)>,
+}
+
+/// The current column of a chart, as the wire names it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Column {
+    X,
+    O,
+}
+
+/// The relative-strength chart against the benchmark (chapter 7): the side of its last
+/// signal and its current column.
+pub type Relative = (Option<norsty_pnf::patterns::Side>, Option<Column>);
+
+/// The benchmark the relative-strength chart divides by.
+pub const BENCHMARK: &str = "SPY";
+
 pub struct Market {
     hub: Entity<Hub>,
+    pub orientation: Orientation,
     pub focus: FocusHandle,
     pub mode: Mode,
     pub tf: Tf,
@@ -78,12 +110,22 @@ pub struct Market {
     pub popts: PnfOpts,
     // Caches.
     bars: Rc<Vec<Bar>>,
-    bars_key: (String, Tf, bool, u64),
+    bars_key: (String, Tf, bool, u64, Orientation),
     built: Rc<RefCell<Option<Built>>>,
     built_key: (usize, i64, PnfOpts, String, Tf),
     /// The agreement map: the newest signal's side at each box × reversal, and its key.
     agreement: Rc<Vec<(f64, i64, Option<bool>)>>,
     agreement_key: (String, Tf, usize, i64),
+    /// The informing charts' reading (chapter 6) and its key: each horizon's trend and the
+    /// targets two or more charts share.
+    horizons: Rc<Horizons>,
+    horizons_key: (String, Tf, usize, i64, PnfOpts),
+    /// The RS reading of a symbol (`pnf.reading` with the benchmark), the job asking for it
+    /// and the symbol and bar count it was last asked for.
+    relative: Option<(String, Relative)>,
+    relative_job:
+        Option<((String, usize), std::sync::mpsc::Receiver<Result<serde_json::Value, String>>)>,
+    relative_for: (String, usize),
     pub geo_c: Rc<Cell<CandleGeo>>,
     pub geo_p: Rc<Cell<PnfGeo>>,
     // Pointer state.
@@ -157,12 +199,13 @@ impl Market {
             cx.subscribe(&hub, |m: &mut Market, _, e: &HubEvent, cx| match e {
                 HubEvent::Symbol => m.on_symbol(cx),
                 HubEvent::Change(_) => m.new_mark.fire(nt_motion::LONG),
-                _ => {}
+                HubEvent::Tick | HubEvent::Prefs | HubEvent::Changes(..) => {}
             }),
         ];
         let px0 = hub.read(cx).world.px(&p.symbol);
         Self {
             hub,
+            orientation: Orientation::Upright,
             focus: cx.focus_handle(),
             mode: Mode::parse(&p.chart_mode),
             tf: tf_of(&p.tf),
@@ -179,11 +222,16 @@ impl Market {
                 ..Default::default()
             },
             bars: Rc::new(Vec::new()),
-            bars_key: (String::new(), Tf::D1, false, u64::MAX),
+            bars_key: (String::new(), Tf::D1, false, u64::MAX, Orientation::Upright),
             built: Rc::new(RefCell::new(None)),
             built_key: (usize::MAX, 0, PnfOpts::default(), String::new(), Tf::D1),
             agreement: Rc::default(),
             agreement_key: (String::new(), Tf::D1, 0, 0),
+            horizons: Rc::default(),
+            horizons_key: (String::new(), Tf::D1, 0, 0, PnfOpts::default()),
+            relative: None,
+            relative_job: None,
+            relative_for: (String::new(), 0),
             geo_c: Rc::default(),
             geo_p: Rc::default(),
             hover_price: None,
@@ -250,9 +298,13 @@ impl Market {
     /// The bars of the open symbol and frame.
     pub fn bars(&mut self, cx: &App) -> Rc<Vec<Bar>> {
         let h = self.hub.read(cx);
-        let key = (h.symbol.clone(), self.tf, self.ext, h.world.bars_rev);
+        let key = (h.symbol.clone(), self.tf, self.ext, h.world.bars_rev, self.orientation);
         if key != self.bars_key || self.tf.intraday() {
-            self.bars = Rc::new(h.world.bars(&h.symbol, self.tf, self.ext));
+            let bars = h.world.bars(&h.symbol, self.tf, self.ext);
+            self.bars = Rc::new(match self.orientation {
+                Orientation::Upright => bars,
+                Orientation::Flipped => nt_charts::pnf::flipped(&bars, self.popts.scale),
+            });
             self.bars_key = key;
         }
         self.bars.clone()
@@ -337,7 +389,7 @@ impl Market {
     }
 
     pub fn zoom(&mut self, k: f32, cx: &mut Context<Self>) {
-        self.key_zoom(k as f64);
+        self.key_zoom(f64::from(k));
         cx.notify();
     }
 

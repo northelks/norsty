@@ -5,6 +5,7 @@
 //! some months). Every job is `norsty data …`.
 
 use gpui::{AnyElement, Context, SharedString, Window, div, prelude::*, px};
+use nt_data::proto::data::{DataSet, Downloaded, Listing, Removed};
 use nt_kit::theme::{self as t, cap, num};
 use nt_kit::{btn, chip, segmented};
 use serde_json::Value;
@@ -126,7 +127,12 @@ fn month_picker(
 
 fn connection(p: &mut Page, cx: &mut Context<Page>) -> AnyElement {
     let h = p.h(cx);
-    let a = h.alpaca.clone().unwrap_or(Value::Null);
+    let (a, asked) = match &h.alpaca {
+        Some(Ok(status)) => (Some(status.clone()), None),
+        Some(Err(error)) => (None, Some(error.clone())),
+        None => (None, None),
+    };
+    let account = a.as_ref().and_then(|a| a.account.clone());
     let w = &h.world;
     let rt = w.realtime.clone();
     let stream = w.stream.clone();
@@ -139,8 +145,9 @@ fn connection(p: &mut Page, cx: &mut Context<Page>) -> AnyElement {
             .child(div().w(px(160.)).child(cap(k.to_string(), 9.5, t::dim())))
             .child(num(v, 12.0, c))
     };
-    let ok = a["ok"] == true;
-    let keys = a["keys"] == true;
+    let ok = a.as_ref().is_some_and(|a| a.ok);
+    let keys = a.as_ref().is_some_and(|a| a.keys);
+    let error = a.as_ref().and_then(|a| a.error.clone()).or(asked);
     div()
         .flex()
         .flex_col()
@@ -149,15 +156,15 @@ fn connection(p: &mut Page, cx: &mut Context<Page>) -> AnyElement {
         .child(line("Login", if keys { "keys set".into() } else { "no keys".into() }, if keys { t::up_c() } else { t::alert() }))
         .child(line(
             "Where the keys are",
-            a["sources"].as_array().map_or(String::new(), |s| s.iter().map(|x| format!("{} · {}", x["name"].as_str().unwrap_or(""), x["from"].as_str().unwrap_or(""))).collect::<Vec<_>>().join("   ")),
+            a.as_ref().map_or(String::new(), |a| a.sources.iter().map(|x| format!("{} · {}", x.name, x.from)).collect::<Vec<_>>().join("   ")),
             t::text_a(0.7),
         ))
-        .child(line("Paper account", if ok { format!("{} · {}", a["account"].as_str().unwrap_or(""), a["status"].as_str().unwrap_or("")) } else { a["error"].as_str().unwrap_or("not checked").to_string() }, if ok { t::text() } else { t::down_c() }))
+        .child(line("Paper account", if ok { format!("{} · {}", account.as_ref().and_then(|x| x.account.clone()).unwrap_or_default(), account.as_ref().and_then(|x| x.status.clone()).unwrap_or_default()) } else { error.unwrap_or_else(|| "not checked".to_owned()) }, if ok { t::text() } else { t::down_c() }))
         .children(acct.map(|ac| line("Equity", format!("{} · buying power {}", t::money(ac.equity, false), t::money(ac.buying_power, false)), t::text())))
-        .child(line("Market data feed", a["feed"].as_str().unwrap_or("iex").to_uppercase(), t::text()))
+        .child(line("Market data feed", account.as_ref().map_or("iex", |x| x.feed.as_str()).to_uppercase(), t::text()))
         .child(line("Stream", if stream.0.is_empty() { "starting".into() } else { format!("{} {}", stream.0, stream.1) }, if stream.0 == "live" { t::up_c() } else { t::alert() }))
         .child(line("On the stream", format!("{} of 30 · {}", rt.len(), rt.join(" ")), t::text_a(0.8)))
-        .child(line("Store", a["data"].as_str().unwrap_or("").to_string(), t::text_a(0.7)))
+        .child(line("Store", account.as_ref().map_or(String::new(), |x| x.data.clone()), t::text_a(0.7)))
         .child(
             div()
                 .flex()
@@ -210,13 +217,15 @@ fn download(p: &mut Page, cx: &mut Context<Page>) -> AnyElement {
     };
     let busy = p.busy("dl");
     if let Some(r) = p.data.remove("dl") {
-        let line = match r {
+        let read =
+            r.and_then(|v| serde_json::from_value::<Downloaded>(v).map_err(|e| e.to_string()));
+        let line = match read {
             Ok(v) => format!(
                 "done\t{} {} {} · {} rows",
-                v["kind"].as_str().unwrap_or(""),
-                v["symbol"].as_str().unwrap_or(""),
-                v["tf"].as_str().unwrap_or(""),
-                v["rows"].as_u64().map_or("ok".into(), |n| n.to_string())
+                v.kind,
+                v.symbol,
+                v.timeframe.unwrap_or_default(),
+                v.rows
             ),
             Err(e) => format!("failed\t{e}"),
         };
@@ -422,28 +431,30 @@ fn remove_runs(
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         let mut removed = 0u64;
-        let mut last = Ok(Value::Null);
+        let mut last: Result<Option<Removed>, String> = Ok(None);
         for (a, b) in spans {
             let mut args = base.clone();
             args.extend(["--from".into(), a, "--to".into(), b]);
-            match crate::feed::data(args).recv() {
-                Ok(Ok(v)) => {
-                    removed += v["removed"].as_u64().unwrap_or(0);
-                    last = Ok(v);
-                }
-                Ok(Err(e)) => {
-                    last = Err(e);
-                    break;
+            let answer = match crate::feed::data(args).recv() {
+                Ok(answer) => answer
+                    .and_then(|v| serde_json::from_value::<Removed>(v).map_err(|e| e.to_string())),
+                Err(e) => Err(e.to_string()),
+            };
+            match answer {
+                Ok(run) => {
+                    removed += run.removed;
+                    last = Ok(Some(run));
                 }
                 Err(e) => {
-                    last = Err(e.to_string());
+                    last = Err(e);
                     break;
                 }
             }
         }
-        let answer = last.map(|mut v| {
-            v["removed"] = serde_json::json!(removed);
-            v
+        // The last run's answer, with the files of every run.
+        let answer = last.and_then(|run| {
+            serde_json::to_value(run.map(|run| Removed { removed, ..run }))
+                .map_err(|e| e.to_string())
         });
         if tx.send(answer).is_err() {
             eprintln!("data: the window is gone");
@@ -493,17 +504,11 @@ fn stored(p: &mut Page, cx: &mut Context<Page>) -> AnyElement {
         p.fetch("stored-sym", vec!["list".to_string(), open.clone()], cx);
     }
     if let Some(r) = p.data.remove("rm") {
-        match r {
+        match r.and_then(|v| serde_json::from_value::<Removed>(v).map_err(|e| e.to_string())) {
             Ok(v) => shell::toast(
                 cx,
                 "Removed",
-                &format!(
-                    "{} {} {} · {} files",
-                    v["kind"].as_str().unwrap_or(""),
-                    v["symbol"].as_str().unwrap_or(""),
-                    v["tf"].as_str().unwrap_or(""),
-                    v["removed"]
-                ),
+                &format!("{} {} {} · {} files", v.kind, v.symbol, v.timeframe, v.removed),
                 nt_kit::overlay::ToastKind::Ok,
             ),
             Err(e) => shell::toast(cx, "Not removed", &e, nt_kit::overlay::ToastKind::Important),
@@ -512,10 +517,10 @@ fn stored(p: &mut Page, cx: &mut Context<Page>) -> AnyElement {
         p.data.remove("stored-sym");
         p.strs.remove("st-picked");
     }
-    let v = p.got("stored").cloned().unwrap_or(Value::Null);
-    let sets: Vec<Value> = v["sets"].as_array().cloned().unwrap_or_default();
-    let total = v["bytes"].as_u64().unwrap_or(0);
-    let bytes = |x: &Value| x["bytes"].as_u64().unwrap_or(0);
+    let listing = p.read::<Listing>("stored");
+    let sets: Vec<DataSet> = listing.as_ref().map(|l| l.sets.clone()).unwrap_or_default();
+    let total = listing.as_ref().map_or(0, |l| l.bytes);
+    let root = listing.as_ref().map(|l| l.root.clone()).unwrap_or_default();
     // The cards: each kind (bars by timeframe) with its size, sets and tickers.
     let kinds: Vec<(String, &str, u64, usize, usize)> = [
         ("bars", "1m"),
@@ -528,15 +533,15 @@ fn stored(p: &mut Page, cx: &mut Context<Page>) -> AnyElement {
     ]
     .iter()
     .map(|(k, tf)| {
-        let m: Vec<&Value> =
-            sets.iter().filter(|x| x["kind"] == *k && (tf.is_empty() || x["tf"] == *tf)).collect();
-        let mut syms: Vec<&str> = m.iter().filter_map(|x| x["symbol"].as_str()).collect();
+        let m: Vec<&DataSet> =
+            sets.iter().filter(|x| x.kind == *k && (tf.is_empty() || x.timeframe == *tf)).collect();
+        let mut syms: Vec<&str> = m.iter().map(|x| x.symbol.as_str()).collect();
         syms.sort();
         syms.dedup();
         (
             format!("{k} {tf}").trim().to_string(),
             *k,
-            m.iter().map(|x| bytes(x)).sum(),
+            m.iter().map(|x| x.bytes).sum(),
             m.len(),
             syms.len(),
         )
@@ -547,12 +552,12 @@ fn stored(p: &mut Page, cx: &mut Context<Page>) -> AnyElement {
     let mut by_sym: std::collections::BTreeMap<String, (u64, Vec<String>)> =
         std::collections::BTreeMap::new();
     for x in &sets {
-        let Some(s) = x["symbol"].as_str().filter(|s| *s != "*") else { continue };
-        let e = by_sym.entry(s.to_string()).or_default();
-        e.0 += bytes(x);
-        let k = format!("{} {}", x["kind"].as_str().unwrap_or(""), x["tf"].as_str().unwrap_or(""))
-            .trim()
-            .to_string();
+        if x.symbol == "*" {
+            continue;
+        }
+        let e = by_sym.entry(x.symbol.clone()).or_default();
+        e.0 += x.bytes;
+        let k = format!("{} {}", x.kind, x.timeframe).trim().to_string();
         if !e.1.contains(&k) {
             e.1.push(k);
         }
@@ -653,7 +658,7 @@ fn stored(p: &mut Page, cx: &mut Context<Page>) -> AnyElement {
                             12.0,
                             t::dim(),
                         ))
-                        .child(num(v["root"].as_str().unwrap_or("").to_string(), 10.0, t::faint())),
+                        .child(num(root, 10.0, t::faint())),
                 )
                 .child(div().flex_1())
                 .when(p.busy("stored"), |d| {
@@ -703,8 +708,8 @@ fn stored(p: &mut Page, cx: &mut Context<Page>) -> AnyElement {
 
 /// One ticker's sets: each with its months as a grid (a row a year, a cell a month).
 fn stored_sets(p: &mut Page, sym: &str, cx: &mut Context<Page>) -> AnyElement {
-    let v = p.got("stored-sym").cloned().unwrap_or(Value::Null);
-    let sets: Vec<Value> = v["sets"].as_array().cloned().unwrap_or_default();
+    let sets: Vec<DataSet> =
+        p.read::<Listing>("stored-sym").map(|l| l.sets.clone()).unwrap_or_default();
     let picked: Vec<String> = p
         .strs
         .get("st-picked")
@@ -728,15 +733,10 @@ fn stored_sets(p: &mut Page, sym: &str, cx: &mut Context<Page>) -> AnyElement {
             )),
     );
     for (si, x) in sets.iter().enumerate() {
-        let kind = x["kind"].as_str().unwrap_or("").to_string();
-        let tf = x["tf"].as_str().unwrap_or("").to_string();
+        let kind = x.kind.clone();
+        let tf = x.timeframe.clone();
         let set_key = format!("{kind}/{tf}");
-        let months: Vec<String> = x["months"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(|m| m.as_str().map(str::to_string))
-            .collect();
+        let months: Vec<String> = x.months.clone().unwrap_or_default();
         let dated = months.iter().all(|m| m.len() == 7 && m.as_bytes()[4] == b'-');
         let mut base = vec!["rm".to_string(), kind.clone(), sym.to_string()];
         if kind == "bars" {
@@ -762,7 +762,7 @@ fn stored_sets(p: &mut Page, sym: &str, cx: &mut Context<Page>) -> AnyElement {
                     .items_center()
                     .gap(px(10.))
                     .child(cap(format!("{kind} {tf}").trim().to_uppercase(), 10.5, c))
-                    .child(num(size(x["bytes"].as_u64().unwrap_or(0)), 11.5, t::text()))
+                    .child(num(size(x.bytes), 11.5, t::text()))
                     .child(num(if dated { format!("{} months", months.len()) } else { months.join(", ") }, 10.5, t::faint()))
                     .child(div().flex_1())
                     .when(!mine.is_empty(), |d| {

@@ -21,7 +21,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::construction::{Chart, Column, Kind};
-use crate::patterns::{Event, Pattern, Side};
+use crate::patterns::{Event, Side, is_basic};
 
 /// The trend a line marks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -103,9 +103,20 @@ fn line_from(chart: &Chart, trend: Trend, j: usize, drawn: usize) -> Line {
     Line { trend, column: j, level, drawn, broken: None, touches: 0 }
 }
 
-/// Whether no column after the line's start, up to and including `last`, breaks it.
-fn unbroken_through(chart: &Chart, line: &Line, last: usize) -> bool {
-    (line.column + 1..=last).all(|c| past(line.trend, &chart.columns[c], line.at(c)) <= 0)
+/// Column `k` as it stood at bar `bar`: only the boxes filled by then (a column still
+/// growing, or on a 1-box chart a lone mark that a later step back joined).
+fn column_by(chart: &Chart, k: usize, bar: usize) -> Column {
+    let column = chart.columns[k];
+    let mut filled = (column.lo..=column.hi).filter(|&level| chart.fill_bar(k, level) <= bar);
+    let Some(first) = filled.next() else { return column };
+    let (lo, hi) = filled.fold((first, first), |(lo, hi), level| (lo.min(level), hi.max(level)));
+    Column { lo, hi, ..column }
+}
+
+/// Whether no column after the line's start, up to and including `last`, breaks it, as the
+/// columns stood at bar `by` (`last` may grow after it).
+fn unbroken_through(chart: &Chart, line: &Line, last: usize, by: usize) -> bool {
+    (line.column + 1..=last).all(|c| past(line.trend, &column_by(chart, c, by), line.at(c)) <= 0)
 }
 
 /// Follows `line` from its start: counts touches and finds its break.
@@ -146,7 +157,7 @@ fn best_start(
     range
         .filter(|&j| chart.columns[j].kind == kind)
         .map(|j| line_from(chart, trend, j, drawn))
-        .filter(|l| unbroken_through(chart, l, last))
+        .filter(|l| unbroken_through(chart, l, last, drawn))
         .min_by_key(|l| match trend {
             Trend::Bull => (l.level, l.column),
             Trend::Bear => (-l.level, l.column),
@@ -167,7 +178,7 @@ pub fn main_lines(chart: &Chart, events: &[Event]) -> Vec<Line> {
     let mut next =
         best_start(chart, trend, 0..first.column, first.column, first.bar).or_else(|| {
             let opening = line_from(chart, trend, 0, first.bar);
-            unbroken_through(chart, &opening, first.column).then_some(opening)
+            unbroken_through(chart, &opening, first.column, first.bar).then_some(opening)
         });
     while let Some(line) = next.take() {
         let line = follow(chart, line);
@@ -200,13 +211,6 @@ pub fn internal_lines(chart: &Chart, mains: &[Line]) -> Vec<Line> {
         }
     }
     out
-}
-
-const fn is_basic(p: Pattern) -> bool {
-    matches!(
-        p,
-        Pattern::Double | Pattern::Triple | Pattern::Multiple { .. } | Pattern::SemiCatapult { .. }
-    )
 }
 
 /// The main line standing at bar `bar`, if any.
@@ -282,6 +286,83 @@ pub fn confirmation(line: &Line, events: &[Event], near: i64) -> Option<Confirma
         Some(e) if e.side == side => Confirmation::After { bar: e.bar },
         Some(_) | None => Confirmation::None,
     })
+}
+
+/// How strong a 45° line is at a bar (ch. 4, measuring the strength of 45° lines): every
+/// touch confirms it, near touches count too, and internal lines clustered around it make the
+/// area stronger.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Strength {
+    /// Reactions that came back to the box next to the line and held.
+    pub touches: usize,
+    /// Reactions that stopped one box short of that.
+    pub near: usize,
+    /// Other lines standing within [`CLUSTER_BOXES`] of it in the current column.
+    pub cluster: usize,
+}
+
+/// How close two lines run to count as a cluster.
+pub const CLUSTER_BOXES: i64 = 2;
+
+impl Strength {
+    /// One number to rank lines by: a touch counts twice a near touch or a line nearby.
+    #[must_use]
+    pub const fn score(&self) -> usize {
+        2 * self.touches + self.near + self.cluster
+    }
+}
+
+/// The column that is current at bar `bar`: the last one started by then.
+fn column_at(chart: &Chart, bar: usize) -> Option<usize> {
+    chart.columns.iter().rposition(|c| c.i0 <= bar)
+}
+
+/// The strength of `line` as known at bar `bar`: reactions counted only once complete (the
+/// next column started by then) and before the line broke; `others` are the lines it may
+/// cluster with (the internal lines, and the main ones).
+#[must_use]
+pub fn strength(chart: &Chart, line: &Line, others: &[Line], bar: usize) -> Strength {
+    let anchor = anchor_kind(line.trend);
+    let last = column_at(chart, bar).unwrap_or(0);
+    let mut strength = Strength { touches: 0, near: 0, cluster: 0 };
+    for c in line.column + 1..last {
+        if line.broken.is_some_and(|b| b.column <= c) {
+            break;
+        }
+        let column = &chart.columns[c];
+        if column.kind != anchor {
+            continue;
+        }
+        match past(line.trend, column, line.at(c)) {
+            0 => strength.touches += 1,
+            -1 => strength.near += 1,
+            _ => {}
+        }
+    }
+    strength.cluster = others
+        .iter()
+        .filter(|other| **other != *line && other.stands_at(bar) && other.column < last)
+        .filter(|other| (other.at(last) - line.at(last)).abs() <= CLUSTER_BOXES)
+        .count();
+    strength
+}
+
+/// The strongest line standing at bar `bar` among `mains` and `internals`, with its strength:
+/// an internal line touched often may outrank the main line.
+#[must_use]
+pub fn strongest_at(
+    chart: &Chart,
+    mains: &[Line],
+    internals: &[Line],
+    bar: usize,
+) -> Option<(Line, Strength)> {
+    let all: Vec<Line> = mains.iter().chain(internals).copied().collect();
+    all.iter()
+        .filter(|line| line.stands_at(bar))
+        .map(|line| (*line, strength(chart, line, &all, bar)))
+        // The main line wins a tie: it is listed first and `max_by_key` keeps the last.
+        .rev()
+        .max_by_key(|(_, s)| s.score())
 }
 
 /// A parallel on the other side of the price (bullish resistance to a bull line, bearish

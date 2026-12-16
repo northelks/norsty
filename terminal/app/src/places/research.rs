@@ -4,6 +4,9 @@
 //! of patterns by regime, the box ladder of the symbol, the evals and the agents' memory.
 
 use gpui::{AnyElement, Context, div, prelude::*, px, relative};
+use nt_data::proto::agents::{Evals, Memory};
+use nt_data::proto::data::{Ladder, LadderColumn};
+use nt_data::proto::research::{Family, Ledger};
 use nt_kit::theme::{self as t, cap, num};
 use serde_json::Value;
 
@@ -16,24 +19,23 @@ struct Row {
     cols: Vec<(bool, usize, usize, i64)>,
 }
 
-fn rows_of(v: &Value) -> Vec<Row> {
-    v["rows"]
-        .as_array()
-        .into_iter()
-        .flatten()
+fn rows_of(ladder: &Ladder) -> Vec<Row> {
+    ladder
+        .rows
+        .iter()
         .map(|r| Row {
-            box_pct: r["box"].as_f64().unwrap_or(0.0),
-            text: r["text"].as_str().unwrap_or("").to_string(),
-            cols: r["columns"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter_map(|c| {
-                    let a = c.as_array()?;
-                    let x = a.first()?.as_str()? == "X";
-                    let i0 = usize::try_from(a.get(1)?.as_u64()?).ok()?;
-                    let i1 = usize::try_from(a.get(2)?.as_u64()?).ok()?;
-                    Some((x, i0, i1, a.get(3)?.as_i64()?))
+            box_pct: r.box_size,
+            text: r.text.clone(),
+            cols: r
+                .columns
+                .iter()
+                .filter_map(|LadderColumn(side, first, last, boxes, _)| {
+                    Some((
+                        side == "X",
+                        usize::try_from(*first).ok()?,
+                        usize::try_from(*last).ok()?,
+                        i64::try_from(*boxes).ok()?,
+                    ))
                 })
                 .collect(),
         })
@@ -175,13 +177,13 @@ fn atlas(v: &Value) -> AnyElement {
         .into_any_element()
 }
 
-fn ledger(v: &Value) -> AnyElement {
-    let families = v["families"].as_array().cloned().unwrap_or_default();
+fn ledger(v: &Ledger) -> AnyElement {
+    let families = &v.families;
     div()
         .flex()
         .flex_col()
         .child(cap(
-            format!("{} trials, kept or not: the count behind a result cannot shrink", v["trials"]),
+            format!("{} trials, kept or not: the count behind a result cannot shrink", v.trials),
             10.0,
             t::dim(),
         ))
@@ -195,40 +197,60 @@ fn ledger(v: &Value) -> AnyElement {
             true,
         ))
         .children(families.iter().map(|f| {
-            let best = &f["best"];
+            let best = f.best.as_ref().map_or_else(String::new, |best| {
+                format!(
+                    "{} {} · sharpe {:.3} · return {:.3} · {} trades",
+                    best.symbol, best.params, best.sharpe, best.total_return, best.trades
+                )
+            });
             row(
                 vec![
-                    (f["family"].as_str().unwrap_or("").to_owned(), 280.0),
-                    (f["trials"].to_string(), 60.0),
-                    (
-                        f["worlds"]
-                            .as_array()
-                            .map(|w| {
-                                w.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(" ")
-                            })
-                            .unwrap_or_default(),
-                        120.0,
-                    ),
-                    (
-                        format!(
-                            "{} {} · sharpe {:.3} · return {:.3} · {} trades",
-                            best["symbol"].as_str().unwrap_or(""),
-                            best["params"].as_str().unwrap_or(""),
-                            best["sharpe"].as_f64().unwrap_or(0.0),
-                            best["return"].as_f64().unwrap_or(0.0),
-                            best["trades"]
-                        ),
-                        0.0,
-                    ),
+                    (f.family.clone(), 280.0),
+                    (f.trials.to_string(), 60.0),
+                    (f.worlds.join(" "), 120.0),
+                    (best, 0.0),
                 ],
                 false,
             )
         }))
+        .children(families.iter().filter(|f| f.curve.len() >= 2).map(curve))
         .into_any_element()
 }
 
-fn evals(v: &Value) -> AnyElement {
-    let all = v["evals"].as_array().cloned().unwrap_or_default();
+/// A family's best against luck as its tries add up (plan V5): a bar a try, as high as the
+/// chance the best beats what luck gives the best of that many; green where it is 95% or
+/// more. The same best falls as tries pile up: every variant counts.
+fn curve(f: &Family) -> gpui::Div {
+    let points = &f.curve;
+    let last = points.last().and_then(|p| p.deflated);
+    div()
+        .pt(px(10.))
+        .flex()
+        .flex_col()
+        .gap(px(4.))
+        .child(cap(
+            format!(
+                "{} · the best against luck over {} tries · now {}",
+                f.family,
+                points.len(),
+                last.map_or("—".to_owned(), |d| format!("{:.0}%", d * 100.0))
+            ),
+            9.0,
+            t::dim(),
+        ))
+        .child(div().h(px(48.)).flex().items_end().gap(px(1.)).children(points.iter().map(|p| {
+            let d = p.deflated;
+            let colour = match d {
+                Some(d) if d >= 0.95 => t::up_c(),
+                Some(_) => t::acc_hi(),
+                None => t::c(0.15),
+            };
+            div().w(px(6.)).h(relative(d.unwrap_or(0.04).clamp(0.04, 1.0) as f32)).bg(colour)
+        })))
+}
+
+fn evals(v: &Evals) -> AnyElement {
+    let all = &v.evals;
     if all.is_empty() {
         return empty(
             "NO EVALS YET",
@@ -236,10 +258,11 @@ fn evals(v: &Value) -> AnyElement {
             "norsty eval golden --on 4b",
         );
     }
-    // Each report: model → its golden cases passed, cost, time and the functions that failed.
+    // Each report: model → its golden cases passed, cost, time and the functions that failed;
+    // the report's shape is the eval's own.
     let models: Vec<(String, Value)> = all
         .iter()
-        .filter_map(|e| e["report"].as_object())
+        .filter_map(|e| e.report.as_object())
         .flat_map(|r| r.iter().map(|(m, v)| (m.clone(), v.clone())))
         .collect();
     div()
@@ -278,8 +301,8 @@ fn evals(v: &Value) -> AnyElement {
         .into_any_element()
 }
 
-fn memory(v: &Value) -> AnyElement {
-    let facts = v["facts"].as_array().cloned().unwrap_or_default();
+fn memory(v: &Memory) -> AnyElement {
+    let facts = &v.facts;
     if facts.is_empty() {
         return empty(
             "MEMORY IS EMPTY",
@@ -308,11 +331,11 @@ fn memory(v: &Value) -> AnyElement {
         .children(facts.iter().map(|f| {
             row(
                 vec![
-                    (f["scope"].as_str().unwrap_or("").to_owned(), 120.0),
-                    (f["subject"].as_str().unwrap_or("").to_owned(), 140.0),
-                    (f["key"].as_str().unwrap_or("").to_owned(), 140.0),
-                    (f["source"].as_str().unwrap_or("").to_owned(), 140.0),
-                    (f["text"].as_str().unwrap_or("").chars().take(160).collect(), 0.0),
+                    (f.scope.clone(), 120.0),
+                    (f.subject.clone(), 140.0),
+                    (f.key.clone(), 140.0),
+                    (f.source.clone(), 140.0),
+                    (f.text.chars().take(160).collect(), 0.0),
                 ],
                 false,
             )
@@ -320,12 +343,13 @@ fn memory(v: &Value) -> AnyElement {
         .into_any_element()
 }
 
-fn ladder(p: &Page) -> AnyElement {
+fn ladder(p: &mut Page) -> AnyElement {
+    let answer = p.read::<Ladder>("ladder");
     let body: AnyElement = if let Some(e) = p.failed("ladder") {
         cap(e.to_string(), 11.0, t::down_c()).into_any_element()
-    } else if let Some(v) = p.got("ladder") {
-        let rows = rows_of(v);
-        let n = v["t"].as_array().map_or(0, Vec::len);
+    } else if let Some(v) = answer {
+        let rows = rows_of(&v);
+        let n = v.time.len();
         let one = rows.iter().find(|r| (r.box_pct - 1.0).abs() < 1e-9).map(|r| r.text.clone());
         let tail = one.map(|t| {
             let words: Vec<&str> = t.split(' ').collect();
@@ -387,16 +411,15 @@ pub(super) fn tool(p: &mut Page, ask: &'static str, cx: &mut Context<Page>) -> A
     if ask == "ladder" {
         return ladder(p);
     }
+    let shown = match ask {
+        // The atlas report's shape is the atlas run's own (norsty_proto keeps it JSON).
+        "atlas" => p.got(ask).map(atlas),
+        "ledger" => p.read::<Ledger>(ask).map(|v| ledger(&v)),
+        "evals" => p.read::<Evals>(ask).map(|v| evals(&v)),
+        _ => p.read::<Memory>(ask).map(|v| memory(&v)),
+    };
     if let Some(e) = p.failed(ask) {
         return cap(e.to_string(), 11.0, t::down_c()).into_any_element();
     }
-    match p.got(ask) {
-        Some(v) => match ask {
-            "atlas" => atlas(v),
-            "ledger" => ledger(v),
-            "evals" => evals(v),
-            _ => memory(v),
-        },
-        None => cap("reading…", 11.0, t::dim()).into_any_element(),
-    }
+    shown.unwrap_or_else(|| cap("reading…", 11.0, t::dim()).into_any_element())
 }

@@ -1,0 +1,47 @@
+---
+source: crates/norsty_pnf/tests/readings.rs
+expression: "reading_of(&vectors(), 10.0, 3, ScaleKind::Fixed)"
+---
+{
+  "bar": 47,
+  "trend": null,
+  "internals": [],
+  "last_signal": null,
+  "stance": null,
+  "events": [],
+  "open_counts": [
+    {
+      "measure": {
+        "Vertical": {
+          "basis": "FirstMove"
+        }
+      },
+      "side": "Buy",
+      "column": 1,
+      "boxes": 7,
+      "anchor": 199,
+      "target": 220,
+      "entry": 207,
+      "stops": [
+        202,
+        198
+      ],
+      "established": 25,
+      "activated": null,
+      "achieved": null,
+      "negated": null
+    }
+  ],
+  "achieved": [],
+  "negated": [],
+  "column": {
+    "index": 3,
+    "kind": "X",
+    "edge": 203,
+    "beyond_previous": false
+  },
+  "scale": {
+    "kind": "fixed",
+    "box_size": 10.0
+  }
+}

@@ -1,0 +1,35 @@
+{
+ "symbol": "EXMP",
+ "name": "Example Corp",
+ "cik": 1,
+ "sic": "3571",
+ "industry": "Example Industry",
+ "exchanges": [
+  "Nasdaq"
+ ],
+ "tickers": [
+  "EXMP"
+ ],
+ "state": "CA",
+ "fiscal_year_end": "0930",
+ "website": "",
+ "phone": "000-000-0000",
+ "category": "Large accelerated filer",
+ "address": "1 Example Way, Example City, CA 00000",
+ "last_report": "10-K 2026-01-01",
+ "filings": [
+  {
+   "form": "10-K",
+   "filed": "2026-01-01",
+   "description": "annual report",
+   "url": "https://example.invalid/filing/1"
+  },
+  {
+   "form": "8-K",
+   "filed": "2025-12-01",
+   "description": null,
+   "url": "https://example.invalid/filing/2"
+  }
+ ],
+ "fetched": 60
+}

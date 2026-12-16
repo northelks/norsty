@@ -23,8 +23,8 @@ pub fn days_from(y: i64, m: u32, d: u32) -> i64 {
     let y = if m <= 2 { y - 1 } else { y };
     let era = y.div_euclid(400);
     let yoe = y - era * 400;
-    let m = m as i64;
-    let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + d as i64 - 1;
+    let m = i64::from(m);
+    let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + i64::from(d) - 1;
     let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
     era * 146_097 + doe - 719_468
 }
@@ -37,13 +37,13 @@ pub fn weekday(days: i64) -> u32 {
 fn nth_weekday(y: i64, m: u32, wd: u32, n: u32) -> i64 {
     let first = days_from(y, m, 1);
     let off = (wd + 7 - weekday(first)) % 7;
-    first + off as i64 + 7 * (n as i64 - 1)
+    first + i64::from(off) + 7 * (i64::from(n) - 1)
 }
 
 fn last_weekday(y: i64, m: u32, wd: u32) -> i64 {
     let next = if m == 12 { days_from(y + 1, 1, 1) } else { days_from(y, m + 1, 1) };
     let last = next - 1;
-    last - ((weekday(last) + 7 - wd) % 7) as i64
+    last - i64::from((weekday(last) + 7 - wd) % 7)
 }
 
 fn observed(d: i64) -> i64 {

@@ -1,20 +1,23 @@
 //! `norsty shapes index | similar SYMBOL | bench`: every finished stretch of
-//! [`WINDOW`] columns of the universe's daily 1% x 3 charts as a point in Qdrant Edge, with a
+//! `WINDOW` columns of the universe's daily 1% x 3 charts as a point in Qdrant Edge, with a
 //! dense shape vector and BM25 words of its tokens; a search finds similar stretches known by
 //! a moment and shows what followed them, but only what followed by that moment.
 
 use std::collections::BTreeMap;
 use std::time::Instant;
 
-use norsty_pnf::patterns::{self, Event, Rules};
-use norsty_pnf::sequence::{Rel, Sequence, Token, WINDOW, align, shape, words};
-use norsty_pnf::{Method, ScaleKind};
-use norsty_search::vindex::{Search, VPoint, VectorIndex, open_dim, point_id};
+use norsty_api::shapes::{HORIZON, Similar, build_index, query_of, similar};
+use norsty_pnf::sequence::{Rel, Token, align};
+use norsty_search::vindex::{VPoint, VectorIndex};
 use serde_json::{Map, Value, json};
 
-/// Bars after a stretch became known over which its outcome is measured.
-const HORIZON: usize = 20;
-const COLLECTION: &str = "pnf_shapes";
+fn data() -> std::path::PathBuf {
+    norsty_core::config::Settings::load().data
+}
+
+fn index() -> anyhow::Result<Box<dyn VectorIndex>> {
+    norsty_api::shapes::index(&data())
+}
 
 #[derive(Debug, clap::Args)]
 pub struct Args {
@@ -33,172 +36,6 @@ pub struct Args {
     /// Exact search instead of HNSW.
     #[arg(long)]
     exact: bool,
-}
-
-fn settings() -> norsty_core::config::Settings {
-    norsty_core::config::Settings::load()
-}
-
-fn index() -> anyhow::Result<Box<dyn VectorIndex>> {
-    Ok(open_dim(&settings().data.join("vectors"), COLLECTION, WINDOW * 3)?)
-}
-
-/// A symbol's sequence on the daily 1% x 3 close chart, its closes and bar times.
-fn sequence(
-    store: &norsty_data::Store,
-    sym: &str,
-) -> anyhow::Result<(Sequence, Vec<Event>, Vec<f64>, Vec<i64>)> {
-    let bars = store.bars(
-        sym,
-        "1d",
-        None,
-        None,
-        None,
-        norsty_data::SessionSel::Rth,
-        norsty_data::Adjust::Split,
-    )?;
-    let s = norsty_pnf::Series { close: &bars.c, high: None, low: None, open: None };
-    let chart = norsty_pnf::build(s, 1.0, 3, Method::Close, ScaleKind::Pct)?;
-    let events = patterns::find(&chart, &Rules::default());
-    Ok((Sequence::of(&chart), events, bars.c, bars.t))
-}
-
-/// The points of a symbol: the window ending at column `k` is known when column `k + 1`
-/// starts; its outcome (the close `HORIZON` bars later against the close then) is known
-/// `HORIZON` bars after that.
-/// The label of the window ending at column `k`: the chapter-3 pattern and side of the last
-/// event in that column (`Double Buy`), or `none`. Known with the column, so with the point.
-fn label(events: &[Event], k: usize) -> String {
-    events.iter().rev().find(|e| e.column == k).map_or_else(
-        || "none".to_owned(),
-        |e| {
-            let debug = format!("{:?}", e.pattern);
-            let name = debug.split([' ', '{']).next().unwrap_or_default().to_owned();
-            format!("{name} {:?}", e.side)
-        },
-    )
-}
-
-fn points(sym: &str, g: &Sequence, events: &[Event], closes: &[f64], times: &[i64]) -> Vec<VPoint> {
-    let mut out = Vec::new();
-    for k in (WINDOW - 1)..g.tokens.len().saturating_sub(1) {
-        let win = &g.tokens[k + 1 - WINDOW..=k];
-        let bar = g.tokens[k + 1].i0;
-        let Some(&known_at) = times.get(bar) else { continue };
-        let mut p = Map::new();
-        p.insert("symbol".into(), json!(sym));
-        p.insert("column".into(), json!(k));
-        p.insert("bar".into(), json!(bar));
-        p.insert("date".into(), json!(date(known_at)));
-        p.insert("text".into(), json!(words(win)));
-        p.insert("label".into(), json!(label(events, k)));
-        if let (Some(&now), Some(&later), Some(&at)) =
-            (closes.get(bar), closes.get(bar + HORIZON), times.get(bar + HORIZON))
-            && now > 0.0
-        {
-            p.insert("ret".into(), json!(later / now - 1.0));
-            p.insert("ret_known_at".into(), json!(at));
-        }
-        out.push(VPoint {
-            id: point_id(&format!("{sym}|1x3|{k}")),
-            vector: shape(win),
-            known_at,
-            payload: p,
-        });
-    }
-    out
-}
-
-fn universe() -> anyhow::Result<Vec<String>> {
-    let layout = norsty_ingest::layout::Layout::new(&settings().data);
-    Ok(norsty_ingest::meta::universe(&layout)?)
-}
-
-fn build_index() -> anyhow::Result<Value> {
-    let store = norsty_data::Store::open(settings().data)?;
-    let ix = index()?;
-    let t0 = Instant::now();
-    let (mut n, mut symbols) = (0usize, 0usize);
-    for sym in universe()? {
-        let Ok((g, events, closes, times)) = sequence(&store, &sym) else { continue };
-        let pts = points(&sym, &g, &events, &closes, &times);
-        n += pts.len();
-        symbols += 1;
-        for chunk in pts.chunks(2000) {
-            ix.upsert(chunk.to_vec())?;
-        }
-    }
-    let optimised = ix.optimize()?;
-    Ok(json!({ "points": n, "symbols": symbols, "count": ix.count()?,
-        "seconds": t0.elapsed().as_secs_f64(), "optimised": optimised }))
-}
-
-fn date(t: i64) -> String {
-    jiff::Timestamp::from_second(t)
-        .map(|ts| ts.to_zoned_datetime(jiff::tz::TimeZone::UTC).date().to_string())
-        .unwrap_or_default()
-}
-
-fn query_of(p: &VPoint, mode: &str, k: usize, exact: bool) -> Search {
-    Search {
-        vector: (mode != "sparse").then(|| p.vector.clone()),
-        text: (mode != "dense").then(|| p.payload["text"].as_str().unwrap_or("").to_owned()),
-        like: Vec::new(),
-        unlike: Vec::new(),
-        as_of: p.known_at,
-        since: None,
-        must: Vec::new(),
-        must_not: vec![("symbol".into(), p.payload["symbol"].clone())],
-        k,
-        exact,
-        threshold: None,
-        half_life: None,
-        mmr: None,
-        group_by: None,
-    }
-}
-
-fn similar(args: &Args) -> anyhow::Result<Value> {
-    let sym = args.symbol.as_deref().unwrap_or_default().to_uppercase();
-    anyhow::ensure!(!sym.is_empty(), "norsty shapes similar SYMBOL");
-    let store = norsty_data::Store::open(settings().data)?;
-    let (g, events, closes, times) = sequence(&store, &sym)?;
-    let as_of = match &args.as_of {
-        Some(d) => {
-            let day: jiff::civil::Date = d.parse()?;
-            day.to_zoned_datetime(jiff::tz::TimeZone::UTC)?.timestamp().as_second() + 86_399
-        }
-        None => i64::MAX,
-    };
-    let pts = points(&sym, &g, &events, &closes, &times);
-    let q = pts
-        .iter()
-        .rev()
-        .find(|p| p.known_at <= as_of)
-        .ok_or_else(|| anyhow::anyhow!("no finished stretch of {sym} by then"))?;
-    let hits = index()?.search(&query_of(q, &args.mode, args.k, args.exact))?;
-    // What followed a hit comes only when it was known by the query's moment: the index
-    // cuts a later `ret` (`vindex::mask_later`).
-    let rows: Vec<Value> = hits
-        .iter()
-        .map(|h| {
-            json!({
-                "symbol": h.payload["symbol"],
-                "date": h.payload["date"],
-                "score": h.score,
-                "words": h.payload["text"],
-                "ret": h.payload.get("ret").cloned().unwrap_or(Value::Null),
-            })
-        })
-        .collect();
-    let rets: Vec<f64> = rows.iter().filter_map(|r| r["ret"].as_f64()).collect();
-    let mean =
-        if rets.is_empty() { None } else { Some(rets.iter().sum::<f64>() / rets.len() as f64) };
-    Ok(json!({
-        "symbol": sym, "as_of": date(q.known_at), "query": q.payload["text"],
-        "mode": args.mode, "hits": rows, "mean_ret_known": mean,
-        "note": "past stretches only; a hit's outcome shows only if it was known by as_of",
-    }))
 }
 
 fn bench(args: &Args) -> anyhow::Result<Value> {
@@ -246,8 +83,17 @@ fn bench(args: &Args) -> anyhow::Result<Value> {
 
 pub fn run_cmd(args: &Args) -> anyhow::Result<()> {
     let out = match args.what.as_str() {
-        "index" => build_index()?,
-        "similar" => similar(args)?,
+        "index" => build_index(&data())?,
+        "similar" => similar(
+            &data(),
+            &Similar {
+                symbol: args.symbol.clone().unwrap_or_default(),
+                as_of: args.as_of.clone(),
+                k: args.k,
+                mode: args.mode.clone(),
+                exact: args.exact,
+            },
+        )?,
         "bench" => bench(args)?,
         "gate" => gate()?,
         "labels" => labels(args)?,
@@ -487,70 +333,4 @@ fn labels(args: &Args) -> anyhow::Result<Value> {
         "by_label": labels_out,
         "rule": "passes when a mode's precision@k is above the random pick's (the label's base rate as of the query)",
     }))
-}
-
-/// Bars before a hit that Lab's Search draws.
-const SEARCH_BEFORE: usize = 120;
-
-/// Lab's Search tab (`norsty data search SYMBOL`): the stretches most like the symbol's
-/// newest one, each with its daily bars around the moment it became known (`at`) and the
-/// [`HORIZON`] bars after it. Prices are in the money of that moment: splits after it are
-/// undone on the later bars, so a split never looks like a move.
-pub fn search_view(symbol: &str, k: usize) -> anyhow::Result<Value> {
-    let args = Args {
-        what: "similar".to_owned(),
-        symbol: Some(symbol.to_owned()),
-        as_of: None,
-        k,
-        mode: "hybrid".to_owned(),
-        exact: false,
-    };
-    // A fresh store (the demo the Terminal unpacks) has no index yet: build it once here, or
-    // the tab finds nothing like anything.
-    if index()?.count()? == 0 {
-        build_index()?;
-    }
-    let mut out = similar(&args)?;
-    let mut windows: Vec<Value> = Vec::new();
-    let query = json!({ "symbol": out["symbol"], "date": out["as_of"], "query": true });
-    let hits = out["hits"].as_array().cloned().unwrap_or_default();
-    for hit in std::iter::once(query).chain(hits) {
-        let (Some(sym), Some(day)) = (hit["symbol"].as_str(), hit["date"].as_str()) else {
-            continue;
-        };
-        let Ok((data, _)) = crate::backtest_cmd::load(sym, None) else { continue };
-        let day: jiff::civil::Date = day.parse()?;
-        let end = day.to_zoned_datetime(jiff::tz::TimeZone::UTC)?.timestamp().as_second() + 86_399;
-        let Some(at) = data.times.iter().rposition(|t| *t <= end) else { continue };
-        let from = at.saturating_sub(SEARCH_BEFORE);
-        let to = (at + HORIZON).min(data.bars.len() - 1);
-        let factor = |i: usize| -> f64 {
-            let mut f = 1.0;
-            for s in &data.splits {
-                if s.ratio <= 0.0 {
-                    continue;
-                }
-                if s.bar > i && s.bar <= at {
-                    f *= s.ratio;
-                } else if s.bar <= i && s.bar > at {
-                    f /= s.ratio;
-                }
-            }
-            f
-        };
-        let mut w = hit.clone();
-        let pick = |get: fn(&norsty_pnf::Bar) -> f64| -> Vec<f64> {
-            (from..=to).map(|i| get(&data.bars[i]) / factor(i)).collect()
-        };
-        w["t"] = json!(data.times[from..=to]);
-        w["o"] = json!(pick(|b| b.open));
-        w["h"] = json!(pick(|b| b.high));
-        w["l"] = json!(pick(|b| b.low));
-        w["c"] = json!(pick(|b| b.close));
-        w["at"] = json!(at - from);
-        windows.push(w);
-    }
-    out["windows"] = json!(windows);
-    out["horizon_bars"] = json!(HORIZON);
-    Ok(out)
 }

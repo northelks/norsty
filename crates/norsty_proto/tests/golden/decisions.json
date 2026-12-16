@@ -1,0 +1,55 @@
+{
+ "rows": [
+  {
+   "at": 1795150600,
+   "at_ms": 1795150600000,
+   "run": "1788235200000-0",
+   "pid": 1,
+   "agent": "researcher",
+   "kind": "call",
+   "symbol": "AAPL",
+   "title": "read AAPL: down · 85% sure",
+   "text": "The chart shows a series of bearish signals, including multiple sell reversals and a recent pole sell. The trend line is bullish, but the recent double sell and broadening sell signals indicate a potential reversal. The presence of a pole sell with opposing false suggests a strong bearish move.",
+   "function": "read_chart@1",
+   "model": "qwen3-8b-q4km",
+   "tokens": 633,
+   "usd": 0.0,
+   "ms": 15087,
+   "error": null
+  },
+  {
+   "at": 1795150200,
+   "at_ms": 1795150200000,
+   "run": "1788235200000-0",
+   "pid": 2,
+   "agent": "auditor",
+   "kind": "memory",
+   "symbol": "AAPL",
+   "title": "asserted lesson:25",
+   "text": "A move under two boxes should be considered noise and not used as a signal for trend continuation or reversal.",
+   "function": null,
+   "model": null,
+   "tokens": null,
+   "usd": null,
+   "ms": null,
+   "error": null
+  },
+  {
+   "at": 1795150000,
+   "at_ms": 1795150000000,
+   "run": "1788235200000-0",
+   "pid": 2,
+   "agent": "auditor",
+   "kind": "call",
+   "symbol": "AAPL",
+   "title": "lesson: noise (invalidated)",
+   "text": "A move under two boxes should be considered noise and not used as a signal for trend continuation or reversal.",
+   "function": "write_lesson@2",
+   "model": "qwen3-8b-q4km",
+   "tokens": 2523,
+   "usd": 0.0,
+   "ms": 27825,
+   "error": null
+  }
+ ]
+}

@@ -5,8 +5,8 @@
 //! talking to an agent, never here. Over `norsty data program NAME SYMBOL`.
 
 use gpui::{AnyElement, Context, Hsla, Window, div, prelude::*, px};
+use nt_data::proto::programs::{Changes, Fired, GateRow, Outcome, ProgramView};
 use nt_kit::theme::{self as t, big, cap, num};
-use serde_json::Value;
 
 use super::Arg;
 use super::page::{Page, scroll};
@@ -25,10 +25,10 @@ fn colour(class: &str) -> Hsla {
 }
 
 /// The text as lines of coloured pieces.
-fn text(pieces: &[Value]) -> AnyElement {
+fn text(pieces: &[(String, String)]) -> AnyElement {
     let mut lines: Vec<Vec<(String, Hsla)>> = vec![Vec::new()];
-    for piece in pieces {
-        let (class, s) = (piece[0].as_str().unwrap_or(""), piece[1].as_str().unwrap_or(""));
+    for (class, s) in pieces {
+        let class = class.as_str();
         for (i, part) in s.split('\n').enumerate() {
             if i > 0 {
                 lines.push(Vec::new());
@@ -58,10 +58,10 @@ fn text(pieces: &[Value]) -> AnyElement {
 
 /// The store keeps every outcome of a gate in order (shadow: pending, then passed); the
 /// reader shows the last one of each gate, in the order the gates were first reached.
-fn latest_gates(v: &Value) -> Vec<&Value> {
-    let mut out: Vec<&Value> = Vec::new();
-    for g in v.as_array().into_iter().flatten() {
-        match out.iter_mut().find(|o| o["gate"] == g["gate"]) {
+pub(crate) fn latest_gates(rows: &[GateRow]) -> Vec<&GateRow> {
+    let mut out: Vec<&GateRow> = Vec::new();
+    for g in rows {
+        match out.iter_mut().find(|o| o.gate == g.gate) {
             Some(slot) => *slot = g,
             None => out.push(g),
         }
@@ -69,20 +69,31 @@ fn latest_gates(v: &Value) -> Vec<&Value> {
     out
 }
 
-fn gates(v: &Value) -> AnyElement {
+pub(crate) fn outcome_colour(outcome: Outcome) -> Hsla {
+    match outcome {
+        Outcome::Passed => t::up_c(),
+        Outcome::Failed => t::down_c(),
+        Outcome::Pending => t::dim(),
+    }
+}
+
+pub(crate) const fn outcome_name(outcome: Outcome) -> &'static str {
+    match outcome {
+        Outcome::Passed => "passed",
+        Outcome::Failed => "failed",
+        Outcome::Pending => "pending",
+    }
+}
+
+fn gates(rows: &[GateRow]) -> AnyElement {
     div()
         .flex()
         .flex_col()
         .gap(px(3.))
         .child(cap("GATES", 9.0, t::faint()))
-        .children(latest_gates(v).into_iter().map(|g| {
-            let outcome = g["outcome"].as_str().unwrap_or("");
-            let c = match outcome {
-                "passed" => t::up_c(),
-                "failed" => t::down_c(),
-                _ => t::dim(),
-            };
-            let m = &g["details"]["measure"];
+        .children(latest_gates(rows).into_iter().map(|g| {
+            // A gate's details are its own shape; the simulation's carry its measure.
+            let m = &g.details["measure"];
             let figures = if m.is_object() {
                 format!(
                     "{} trades · Sharpe {:.3}/day · drawdown {:.1}% (SPY {:.1}%)",
@@ -97,57 +108,89 @@ fn gates(v: &Value) -> AnyElement {
             div()
                 .flex()
                 .gap(px(10.))
-                .child(div().w(px(110.)).child(num(
-                    g["gate"].as_str().unwrap_or("").to_owned(),
+                .child(div().w(px(110.)).child(num(g.gate.name(), 11.0, t::text())))
+                .child(div().w(px(80.)).child(num(
+                    outcome_name(g.outcome),
                     11.0,
-                    t::text(),
+                    outcome_colour(g.outcome),
                 )))
-                .child(div().w(px(80.)).child(num(outcome.to_owned(), 11.0, c)))
                 .child(num(figures, 10.5, t::dim()))
         }))
         .into_any_element()
 }
 
-fn diff(v: &Value) -> AnyElement {
-    let Some(lines) = v.as_array() else {
+fn diff(lines: Option<&[(String, String)]>) -> AnyElement {
+    let Some(lines) = lines else {
         return cap("the first version: no diff", 9.5, t::faint()).into_any_element();
     };
     div()
         .flex()
         .flex_col()
         .child(cap("FROM THE VERSION IT CHANGED", 9.0, t::faint()))
-        .children(lines.iter().filter(|l| l[0] != "=").map(|l| {
-            let (mark, c) = if l[0] == "+" { ("+", t::up_c()) } else { ("-", t::down_c()) };
-            num(format!("{mark} {}", l[1].as_str().unwrap_or("")), 11.0, c)
+        .children(lines.iter().filter(|(mark, _)| mark != "=").map(|(mark, line)| {
+            let (mark, c) = if mark == "+" { ("+", t::up_c()) } else { ("-", t::down_c()) };
+            num(format!("{mark} {line}"), 11.0, c)
         }))
         .into_any_element()
 }
 
-fn fired(v: &Value) -> AnyElement {
+/// What changed from the parent by meaning: each part that went, came or changed; or that
+/// the rules are the same and only the text moved.
+fn changes(v: Option<&Changes>) -> Option<AnyElement> {
+    let v = v?;
+    let head = format!("WHAT CHANGED IN THE RULES · distance {:.2}", v.distance);
+    Some(
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(2.))
+            .child(cap(head, 9.0, t::faint()))
+            .when(v.same_rules, |d| {
+                d.child(num("the same rules: only names, order or comments moved", 11.0, t::dim()))
+            })
+            .children(v.parts.iter().map(|change| {
+                let side = |text: &Option<String>, mark: &str, c| {
+                    text.as_ref().map(|text| num(format!("{mark} {text}"), 11.0, c))
+                };
+                div()
+                    .flex()
+                    .gap(px(10.))
+                    .child(div().w(px(90.)).flex_shrink_0().child(num(
+                        change.part.clone(),
+                        11.0,
+                        t::acc_hi(),
+                    )))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .children(side(&change.was, "-", t::down_c()))
+                            .children(side(&change.now, "+", t::up_c())),
+                    )
+            }))
+            .into_any_element(),
+    )
+}
+
+fn fired(rows: &[Fired]) -> AnyElement {
     div()
         .flex()
         .flex_col()
         .gap(px(2.))
         .child(cap("WHERE ITS RULES FIRED ON THE SYMBOL (NEWEST FIRST)", 9.0, t::faint()))
-        .children(v.as_array().into_iter().flatten().map(|s| {
-            let notes: Vec<String> = s["notes"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter_map(|n| n.as_str().map(str::to_owned))
-                .collect();
+        .children(rows.iter().map(|s| {
             div()
                 .flex()
                 .gap(px(10.))
                 .child(div().w(px(90.)).child(num(
-                    s["date"].as_str().unwrap_or("").to_owned(),
+                    s.date.clone().unwrap_or_default(),
                     10.5,
                     t::dim(),
                 )))
                 .child(num(
-                    notes.join(" · "),
+                    s.notes.join(" · "),
                     10.5,
-                    if s["target"].is_null() { t::text_a(0.7) } else { t::acc_hi() },
+                    if s.target.is_none() { t::text_a(0.7) } else { t::acc_hi() },
                 ))
         }))
         .into_any_element()
@@ -165,12 +208,12 @@ pub fn program(p: &mut Page, _w: &mut Window, cx: &mut Context<Page>) -> AnyElem
         p.data.remove("program");
         p.fetch("program", vec!["program".into(), name, sym], cx);
     }
+    let answer = p.read::<ProgramView>("program");
     let body: AnyElement = if let Some(e) = p.failed("program") {
         cap(e.to_string(), 11.0, t::down_c()).into_any_element()
-    } else if let Some(v) = p.got("program") {
-        let pr = &v["program"];
-        let pieces = v["pieces"].as_array().cloned().unwrap_or_default();
-        let ok = v["check"]["ok"] == true;
+    } else if let Some(v) = answer {
+        let pr = &v.program;
+        let ok = v.check.ok;
         div()
             .flex()
             .flex_col()
@@ -180,46 +223,33 @@ pub fn program(p: &mut Page, _w: &mut Window, cx: &mut Context<Page>) -> AnyElem
                     .flex()
                     .items_end()
                     .gap(px(12.))
-                    .child(big(
-                        format!("{}@{}", pr["name"].as_str().unwrap_or(""), pr["version"]),
-                        18.0,
-                        t::text(),
-                    ))
-                    .child(cap(
-                        format!("by {}", pr["author"].as_str().unwrap_or("")),
-                        10.0,
-                        t::dim(),
-                    ))
+                    .child(big(format!("{}@{}", pr.name, pr.version), 18.0, t::text()))
+                    .child(cap(format!("by {}", pr.author), 10.0, t::dim()))
                     .child(num(
                         if ok { "✓ checks" } else { "✕ does not check" },
                         11.0,
                         if ok { t::up_c() } else { t::down_c() },
                     )),
             )
-            .child(t::body(
-                format!("thesis: {}", pr["thesis"].as_str().unwrap_or("")),
-                11.0,
-                t::text_a(0.85),
-            ))
-            .child(text(&pieces))
-            .children(v["check"]["rendered"].as_str().map(|r| num(r.to_owned(), 11.0, t::down_c())))
-            .child(gates(&v["gates"]))
-            .child(diff(&v["diff"]))
+            .child(t::body(format!("thesis: {}", pr.thesis), 11.0, t::text_a(0.85)))
+            .child(text(&v.pieces))
+            .children(v.check.rendered.as_ref().map(|r| num(r.clone(), 11.0, t::down_c())))
+            .child(gates(&v.gates))
+            .children(changes(v.changes.as_ref()))
+            .child(diff(v.diff.as_deref()))
             .child(cap(
                 format!(
                     "VERSIONS: {}",
-                    v["versions"]
-                        .as_array()
-                        .into_iter()
-                        .flatten()
-                        .map(|x| format!("v{}", x["version"]))
+                    v.versions
+                        .iter()
+                        .map(|x| format!("v{}", x.version))
                         .collect::<Vec<_>>()
                         .join(" · ")
                 ),
                 9.0,
                 t::faint(),
             ))
-            .child(fired(&v["fired"]))
+            .child(fired(v.fired.as_deref().unwrap_or_default()))
             .into_any_element()
     } else {
         cap("reading the program…", 11.0, t::dim()).into_any_element()

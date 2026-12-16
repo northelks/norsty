@@ -121,6 +121,9 @@ pub struct Signal {
     pub name: &'static str,
     pub buy: bool,
     pub level: i64,
+    /// The times the breakout's level held before it gave way (chapter 3's control): the
+    /// level's strength.
+    pub held: usize,
 }
 
 /// What the P&F chart is: built once per input, cached by the view.
@@ -129,13 +132,26 @@ pub struct Built {
     pub signals: Vec<Signal>,
     /// The main 45-degree lines of chapter 4.
     pub lines: Vec<Line>,
+    /// How strong each main line stands at the last bar (touches, near touches, lines
+    /// close by), in the order of `lines`.
+    pub line_strength: Vec<trendlines::Strength>,
     /// The counts of chapter 5 still open at the last bar.
     pub counts: Vec<Count>,
+    /// Open counts whose targets lie within 2% of each other at the last bar (chapter 5's
+    /// clusters): a target area likelier than one count's.
+    pub clusters: Vec<Vec<Count>>,
+    /// How the chart's own counts did up to the last bar: met, negated, open.
+    pub record: counts::Record,
+    /// The fulcrums of chapter 3: a congestion a catapult broke out of, confirmed or failed.
+    pub fulcrums: Vec<patterns::Fulcrum>,
     pub box_used: f64,
     /// For each column, the bar at which each of its boxes was filled, from its lowest
     /// level up (`added[column][level - lo]`): the month marks and the pencil boxes.
     pub added: Vec<Vec<usize>>,
 }
+
+/// How close open counts' targets lie to make a cluster, in percent.
+const CLUSTER_PCT: f64 = 2.0;
 
 pub fn build(bars: &[Bar], o: &PnfOpts) -> Option<Built> {
     let close: Vec<f64> = bars.iter().map(|b| b.c).collect();
@@ -163,10 +179,29 @@ pub fn build(bars: &[Bar], o: &PnfOpts) -> Option<Built> {
     let events = patterns::find(&chart, &Rules::default());
     let lines = trendlines::main_lines(&chart, &events);
     let last = chart.columns.last().map_or(0, |c| c.i1);
-    let counts = counts::find(&chart, &events).into_iter().filter(|c| c.open_at(last)).collect();
-    let signals = analyse(&events);
+    let internals = trendlines::internal_lines(&chart, &lines);
+    let all_lines: Vec<Line> = lines.iter().chain(&internals).copied().collect();
+    let line_strength =
+        lines.iter().map(|line| trendlines::strength(&chart, line, &all_lines, last)).collect();
+    let all_counts = counts::find(&chart, &events);
+    let record = counts::record_at(&all_counts, last);
+    let clusters = counts::clusters(&chart, &all_counts, last, CLUSTER_PCT);
+    let counts = all_counts.into_iter().filter(|c| c.open_at(last)).collect();
+    let fulcrums = patterns::fulcrums(&chart, &events);
+    let signals = analyse(&chart, &events);
     let added = added_at(&chart, bars, o.method);
-    Some(Built { chart, signals, lines, counts, box_used: bx, added })
+    Some(Built {
+        chart,
+        signals,
+        lines,
+        line_strength,
+        counts,
+        clusters,
+        record,
+        fulcrums,
+        box_used: bx,
+        added,
+    })
 }
 
 /// The month of each box that is the first filled in its month, by `(column, level)`.
@@ -244,10 +279,42 @@ fn added_at(chart: &Chart, bars: &[Bar], method: Method) -> Vec<Vec<usize>> {
 }
 
 /// The chapter-3 events as labels on the chart.
-pub fn analyse(events: &[Event]) -> Vec<Signal> {
+pub fn analyse(chart: &Chart, events: &[Event]) -> Vec<Signal> {
     events
         .iter()
-        .map(|e| Signal { col: e.column, name: label(e), buy: e.side == Side::Buy, level: e.level })
+        .map(|e| Signal {
+            col: e.column,
+            name: label(e),
+            buy: e.side == Side::Buy,
+            level: e.level,
+            held: patterns::control(chart, events, e).held,
+        })
+        .collect()
+}
+
+/// The bars turned upside down for the user's own eye (chapter 6's flip): every rise a
+/// fall of the same size, highs and lows trading places. On a percent scale a price `p`
+/// becomes `lo × hi / p`, on points `lo + hi − p`, so the range maps onto itself.
+#[must_use]
+pub fn flipped(bars: &[Bar], scale: ScaleKind) -> Vec<Bar> {
+    let lo = bars.iter().map(|b| b.l).filter(|p| *p > 0.0).fold(f64::MAX, f64::min);
+    let hi = bars.iter().map(|b| b.h).fold(f64::MIN, f64::max);
+    if bars.is_empty() || lo > hi {
+        return bars.to_vec();
+    }
+    let mirror = |p: f64| match scale {
+        ScaleKind::Pct => lo * hi / p.max(1e-9),
+        ScaleKind::Fixed => lo + hi - p,
+    };
+    bars.iter()
+        .map(|b| Bar {
+            t: b.t,
+            o: mirror(b.o),
+            h: mirror(b.l),
+            l: mirror(b.h),
+            c: mirror(b.c),
+            v: b.v,
+        })
         .collect()
 }
 
@@ -335,14 +402,14 @@ impl PnfGeo {
     }
     /// The column position under x (fractional).
     pub fn item_at(&self, x: f32) -> f64 {
-        self.fstart + ((x - self.x) / self.cell.max(1e-3)) as f64
+        self.fstart + f64::from((x - self.x) / self.cell.max(1e-3))
     }
     /// The box level under y (fractional).
     pub fn level_f(&self, y: f32) -> f64 {
         self.level_at(y)
     }
     pub fn level_at(&self, y: f32) -> f64 {
-        (self.bottom - y) as f64 / self.cell as f64 + self.lo as f64 - 0.5
+        f64::from(self.bottom - y) / f64::from(self.cell) + self.lo as f64 - 0.5
     }
     pub fn price_at(&self, y: f32) -> f64 {
         let lv = self.level_at(y);
@@ -404,7 +471,7 @@ fn paint_pnf(
         last_lv =
             if s.px > 0.0 { ch.scale.level(s.px) } else { ch.columns[ncol_all - 1].hi as f64 };
         ycv = v.yc;
-        let rows = (h / cell) as f64;
+        let rows = f64::from(h / cell);
         lo = (v.yc - rows / 2.0).floor() as i64 - 2;
         hi = (v.yc + rows / 2.0).ceil() as i64 + 2;
         bottom = y + h / 2.0 + ((v.yc - lo as f64 + 0.5) as f32) * cell;
@@ -470,7 +537,7 @@ fn paint_pnf(
         bottom = bt + extra as f32 * c;
         let nc = total - first;
         x0 = x + pw - (nc as f32 + 1.0) * cell;
-        fstart = first as f64 - ((x0 - x) / cell) as f64;
+        fstart = first as f64 - f64::from((x0 - x) / cell);
         ycv = (lo + hi) as f64 / 2.0;
     }
     let yc = |lv: f64| bottom - ((lv - lo as f64) as f32 + 0.5) * cell;
@@ -644,6 +711,69 @@ fn paint_pnf(
                     let alpha = if line.broken.is_some() { 0.25 } else { 0.55 };
                     poly(w, &pts, 1.0, t::alpha(c, alpha));
                 }
+                // How strong each standing line is (chapter 4): its touches and near touches.
+                for (line, strength) in bt.lines.iter().zip(&bt.line_strength) {
+                    let reached = strength.touches + strength.near;
+                    if line.broken.is_some() || reached == 0 || cell < 6.0 || total == 0 {
+                        continue;
+                    }
+                    let k = total - 1;
+                    let (lx, ly) = (x0 + (k - first) as f32 * cell + cell, yc(line.at(k) as f64));
+                    let c = match line.trend {
+                        Trend::Bull => t::up_c(),
+                        Trend::Bear => t::down_c(),
+                    };
+                    let mut text = format!("45° · {} touch", strength.touches);
+                    if strength.touches != 1 {
+                        text.push_str("es");
+                    }
+                    if strength.near > 0 {
+                        text.push_str(&format!(" · {} near", strength.near));
+                    }
+                    let label = Label::new(w, text, 8.5, t::alpha(c, 0.8), MONO);
+                    let lx = lx.min(x + pw - label.width() - 4.0);
+                    label.paint(
+                        w,
+                        cx,
+                        lx,
+                        ly + if line.trend == Trend::Bull { 4.0 } else { -14.0 },
+                    );
+                }
+                // The fulcrums (chapter 3): the congestion a catapult broke out of, framed;
+                // green or red by its side, faint once it failed.
+                for fulcrum in &bt.fulcrums {
+                    let g = &fulcrum.congestion;
+                    if g.last < first || g.first >= total {
+                        continue;
+                    }
+                    let buy = fulcrum.catapult.side == Side::Buy;
+                    let colour = if buy { t::up_c() } else { t::down_c() };
+                    let alpha = if fulcrum.failed.is_some() { 0.25 } else { 0.6 };
+                    let left = x0 + (g.first.max(first) - first) as f32 * cell;
+                    let right = x0 + (g.last.min(total - 1) + 1 - first) as f32 * cell;
+                    let (top, bottom) =
+                        (yc(g.hi as f64) - cell / 2.0, yc(g.lo as f64) + cell / 2.0);
+                    let edge = t::alpha(colour, alpha);
+                    hline(w, left, right, top, 1.0, edge);
+                    hline(w, left, right, bottom, 1.0, edge);
+                    vline(w, left, top, bottom, 1.0, edge);
+                    vline(w, right, top, bottom, 1.0, edge);
+                    if cell >= 7.0 {
+                        let state = if fulcrum.failed.is_some() {
+                            " · FAILED"
+                        } else if fulcrum.confirmed.is_some() {
+                            " · CONFIRMED"
+                        } else {
+                            ""
+                        };
+                        Label::new(w, format!("FULCRUM{state}"), 8.0, edge, MONO).paint(
+                            w,
+                            cx,
+                            left + 2.0,
+                            if buy { bottom + 2.0 } else { top - 11.0 },
+                        );
+                    }
+                }
             }
             // The book's month marks: the first box filled in a month shows the month (1 to
             // 9, then A, B, C) in place of its X or O.
@@ -736,7 +866,14 @@ fn paint_pnf(
                     let yy = yc(sg.level as f64) + if sg.buy { -cell * 0.9 } else { cell * 0.9 };
                     let c = if sg.buy { t::up_c() } else { t::down_c() };
                     if cell >= 7.0 && sg.col + 6 >= total {
-                        Label::new(w, sg.name, 8.5, c, MONO).paint(
+                        // A level that held before it broke is a stronger breakout.
+                        // One hold is every double top's; two or more make a strong level.
+                        let name = if sg.held >= 2 {
+                            format!("{} · HELD {}", sg.name, sg.held)
+                        } else {
+                            sg.name.to_owned()
+                        };
+                        Label::new(w, name, 8.5, c, MONO).paint(
                             w,
                             cx,
                             cxp - 12.0,
@@ -744,6 +881,47 @@ fn paint_pnf(
                         );
                     }
                     rect(w, cxp - 1.5, yy - 1.5, 3.0, 3.0, c);
+                }
+                // The clusters of open targets on the price axis (plan V6): a strip at the
+                // plot's right edge over the range of each cluster, with its size.
+                for cluster in &bt.clusters {
+                    let (lo, hi) = cluster.iter().fold((i64::MAX, i64::MIN), |(lo, hi), c| {
+                        (lo.min(c.target), hi.max(c.target))
+                    });
+                    let buys = cluster.iter().filter(|c| c.side == Side::Buy).count();
+                    let colour = if buys * 2 >= cluster.len() { t::up_c() } else { t::down_c() };
+                    let (top, bottom) = (yc(hi as f64) - cell / 2.0, yc(lo as f64) + cell / 2.0);
+                    if bottom < y || top > y + h {
+                        continue;
+                    }
+                    rect(w, x + pw - 6.0, top, 6.0, bottom - top, t::alpha(colour, 0.7));
+                    let label = Label::new(
+                        w,
+                        format!("{} COUNTS {}", cluster.len(), fmt_px(ch.scale.price(lo))),
+                        8.5,
+                        colour,
+                        MONO,
+                    );
+                    let lw = label.width();
+                    label.paint(w, cx, x + pw - 10.0 - lw, top.max(y) - 1.0);
+                }
+                // The counter's record on this chart (chapter 5): how its counts did so far.
+                let record = bt.record;
+                if record.met + record.negated + record.open > 0 {
+                    let rate = record
+                        .hit_rate()
+                        .map_or_else(String::new, |r| format!(" · {:.0}% met", r * 100.0));
+                    Label::new(
+                        w,
+                        format!(
+                            "COUNTS: {} MET · {} NEGATED · {} OPEN{rate}",
+                            record.met, record.negated, record.open
+                        ),
+                        8.5,
+                        t::faint(),
+                        MONO,
+                    )
+                    .paint(w, cx, x + 6.0, y + h - 30.0);
                 }
                 // The open counts of chapter 5 as bands at their targets, the newest three:
                 // active once the entry level filled, else waiting for it (its level dashed).
@@ -980,5 +1158,72 @@ mod month_tests {
         let (_, m, _) = nt_data::cal::civil(nt_data::cal::ny_day(bars[bar].t));
         assert_eq!(m, 2);
         assert_eq!(month_char(10), "A");
+    }
+}
+
+#[cfg(test)]
+mod flip_tests {
+    use super::{Bar, ScaleKind, flipped};
+
+    fn bar(t: i64, o: f64, h: f64, l: f64, c: f64) -> Bar {
+        Bar { t, o, h, l, c, v: 1.0 }
+    }
+
+    #[test]
+    fn a_flip_turns_rises_into_falls_and_twice_is_the_bars() {
+        let bars = vec![bar(1, 100.0, 104.0, 99.0, 103.0), bar(2, 103.0, 110.0, 102.0, 108.0)];
+        for scale in [ScaleKind::Pct, ScaleKind::Fixed] {
+            let once = flipped(&bars, scale);
+            assert!(once[1].c < once[0].c, "the rise is a fall");
+            assert!(once.iter().all(|b| b.h >= b.l && b.h >= b.c && b.l <= b.c));
+            // The range maps onto itself.
+            let (lo, hi) = (
+                once.iter().map(|b| b.l).fold(f64::MAX, f64::min),
+                once.iter().map(|b| b.h).fold(f64::MIN, f64::max),
+            );
+            assert!((lo - 99.0).abs() < 1e-9 && (hi - 110.0).abs() < 1e-9);
+            let twice = flipped(&once, scale);
+            for (a, b) in twice.iter().zip(&bars) {
+                assert!((a.o - b.o).abs() < 1e-9 && (a.h - b.h).abs() < 1e-9);
+                assert!((a.l - b.l).abs() < 1e-9 && (a.c - b.c).abs() < 1e-9);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod built_tests {
+    use super::{Bar, PnfOpts, build};
+    use norsty_pnf::{Method, ScaleKind};
+
+    /// The facts B10 draws come out of one build consistently: a strength for each main line,
+    /// a record whose counts add up, clusters of at least two open counts.
+    #[test]
+    fn the_new_facts_are_consistent() {
+        let mut p = 100.0f64;
+        let mut state: u64 = 0x2545_F491_4F6C_DD1D;
+        let bars: Vec<Bar> = (0..2000)
+            .map(|i| {
+                state ^= state << 13;
+                state ^= state >> 7;
+                state ^= state << 17;
+                p *= 1.0 + ((state >> 11) as f64 / (1u64 << 53) as f64 - 0.5) * 0.04;
+                Bar { t: i64::from(i) * 86_400, o: p, h: p * 1.01, l: p * 0.99, c: p, v: 1.0 }
+            })
+            .collect();
+        let o = PnfOpts {
+            box_size: 1.0,
+            reversal: 3,
+            method: Method::HighLow,
+            scale: ScaleKind::Pct,
+            analysis: true,
+            ..Default::default()
+        };
+        let built = build(&bars, &o).unwrap();
+        assert_eq!(built.line_strength.len(), built.lines.len());
+        assert!(built.record.met + built.record.negated + built.record.open > 0);
+        assert!(built.clusters.iter().all(|c| c.len() >= 2));
+        assert!(built.counts.len() <= built.record.open);
+        assert!(built.signals.iter().all(|s| s.col < built.chart.columns.len()));
     }
 }

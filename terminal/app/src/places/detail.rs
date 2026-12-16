@@ -4,8 +4,8 @@
 
 use gpui::{AnyElement, Context, Window, div, prelude::*, px};
 use nt_data::OrderStatus;
+use nt_data::proto::agents::{Log, LogRow};
 use nt_kit::theme::{self as t, cap, num};
-use serde_json::Value;
 
 use super::Arg;
 use super::page::{Page, scroll};
@@ -17,23 +17,9 @@ fn id_of(p: &Page) -> String {
     }
 }
 
-/// The reason of a journal row in words: what it says why, else the decision itself.
-fn reason(r: &Value) -> String {
-    for k in ["why", "reason", "text", "note", "answer"] {
-        if let Some(s) = r[k].as_str().filter(|s| !s.is_empty()) {
-            return s.to_string();
-        }
-    }
-    if let Some(d) = r["decision"].as_object() {
-        return d
-            .iter()
-            .map(|(k, v)| {
-                format!("{k}: {}", v.as_str().map_or_else(|| v.to_string(), str::to_string))
-            })
-            .collect::<Vec<_>>()
-            .join(" · ");
-    }
-    r.to_string().chars().take(240).collect()
+/// The reason of a journal row in words: its text, else its title.
+fn reason(r: &LogRow) -> String {
+    if r.text.is_empty() { r.title.clone() } else { r.text.clone() }
 }
 
 /// The agents' rows on `sym`, asked once; `around` keeps those within a day of a moment.
@@ -49,13 +35,10 @@ fn decisions(p: &mut Page, sym: &str, around: Option<i64>, cx: &mut Context<Page
             cx,
         );
     }
-    let rows: Vec<Value> =
-        p.got("decisions").and_then(|v| v["rows"].as_array().cloned()).unwrap_or_default();
-    let rows: Vec<Value> = match around {
-        Some(t0) => rows
-            .into_iter()
-            .filter(|r| (r["at"].as_f64().unwrap_or(0.0) as i64 - t0).abs() <= 86_400)
-            .collect(),
+    let rows: Vec<LogRow> =
+        p.read::<Log>("decisions").map(|log| log.rows.clone()).unwrap_or_default();
+    let rows: Vec<LogRow> = match around {
+        Some(t0) => rows.into_iter().filter(|r| (r.at - t0).abs() <= 86_400).collect(),
         None => rows,
     };
     div()
@@ -80,7 +63,7 @@ fn decisions(p: &mut Page, sym: &str, around: Option<i64>, cx: &mut Context<Page
             ))
         })
         .children(rows.into_iter().map(|r| {
-            let at = r["at"].as_f64().unwrap_or(0.0) as i64;
+            let at = r.at;
             div()
                 .flex()
                 .flex_col()
@@ -93,8 +76,8 @@ fn decisions(p: &mut Page, sym: &str, around: Option<i64>, cx: &mut Context<Page
                         .flex()
                         .gap(px(10.))
                         .child(num(format!("{} {}", t::date(at), t::hm(at)), 10.0, t::faint()))
-                        .child(num(r["agent"].as_str().unwrap_or("").to_string(), 11.0, t::agent()))
-                        .child(cap(r["kind"].as_str().unwrap_or("").to_uppercase(), 9.0, t::acc())),
+                        .child(num(r.agent.clone(), 11.0, t::agent()))
+                        .child(cap(r.kind.to_uppercase(), 9.0, t::acc())),
                 )
                 .child(t::body(reason(&r), 11.5, t::text_a(0.85)))
         }))
@@ -545,7 +528,7 @@ pub fn agents_on(p: &mut Page, _w: &mut Window, cx: &mut Context<Page>) -> AnyEl
             .hover(|d| d.bg(t::c(0.05)))
             .child(div().size(px(7.)).rounded_full().bg(if a.active() { t::up_c() } else { t::faint() }))
             .child(num(a.name.clone(), 12.0, t::text()))
-            .child(cap(a.kind.to_uppercase(), 9.0, t::dim()))
+            .child(cap(a.group.to_uppercase(), 9.0, t::dim()))
             .child(t::body(a.description.clone(), 10.5, t::text_a(0.6)))
             .on_click(move |_, w, cx| crate::shell::open_agent_tab(cx, &name, w))
     }));

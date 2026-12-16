@@ -5,9 +5,9 @@
 //! it fetches, the loader is in the middle of the window (2026-12-01).
 
 use gpui::{AnyElement, Context, SharedString, Window, div, prelude::*, px};
+use nt_data::proto::data::{Company, Filing, News, NewsItem};
 use nt_kit::Icon;
 use nt_kit::theme::{self as t, cap, num};
-use serde_json::Value;
 
 use super::Arg;
 use super::page::{Page, scroll};
@@ -72,18 +72,17 @@ fn form_color(form: &str) -> gpui::Hsla {
 }
 
 fn overview(p: &mut Page, cx: &mut Context<Page>) -> AnyElement {
+    let answer = p.read::<Company>("company");
     if let Some(w) = wait(p, "company", "company profile") {
         return w;
     }
-    let v = p.got("company").cloned().unwrap_or(Value::Null);
-    let s = |k: &str| v[k].as_str().unwrap_or("").to_string();
-    let list = |k: &str| {
-        v[k].as_array().map_or(String::new(), |a| {
-            a.iter().filter_map(|x| x.as_str()).collect::<Vec<_>>().join(", ")
-        })
+    let Some(v) = answer else {
+        return div().into_any_element();
     };
-    let fy = s("fiscal_year_end");
-    let filings: Vec<Value> = v["filings"].as_array().cloned().unwrap_or_default();
+    let s = |field: &Option<String>| field.clone().unwrap_or_default();
+    let list = |field: &Option<Vec<String>>| field.as_ref().map_or(String::new(), |a| a.join(", "));
+    let fy = s(&v.fiscal_year_end);
+    let filings: Vec<Filing> = v.filings.clone();
     let sym = sym_of(p);
     let h = p.h(cx);
     let q = h.world.quote(&sym).cloned().unwrap_or_default();
@@ -103,7 +102,7 @@ fn overview(p: &mut Page, cx: &mut Context<Page>) -> AnyElement {
             .child(div().w(px(130.)).child(cap(k.to_uppercase(), 9.0, t::dim())))
             .child(div().flex_1().min_w(px(0.)).child(t::body(val, 11.5, t::text_a(0.88))))
     };
-    let industry = s("industry");
+    let industry = s(&v.industry);
     scroll(
         "co-overview",
         div()
@@ -121,11 +120,11 @@ fn overview(p: &mut Page, cx: &mut Context<Page>) -> AnyElement {
                             .flex()
                             .flex_col()
                             .pb(px(3.))
-                            .child(t::body(s("name"), 16.0, t::text()))
+                            .child(t::body(s(&v.name), 16.0, t::text()))
                             .child(num(
                                 format!(
                                     "{} · {}",
-                                    list("exchanges"),
+                                    list(&v.exchanges),
                                     if industry.is_empty() { "—" } else { industry.as_str() }
                                 ),
                                 10.5,
@@ -176,10 +175,10 @@ fn overview(p: &mut Page, cx: &mut Context<Page>) -> AnyElement {
                             .flex_1()
                             .flex()
                             .flex_col()
-                            .child(line("Industry", format!("{industry} (SIC {})", s("sic"))))
-                            .child(line("Tickers", list("tickers")))
-                            .child(line("Incorporated", s("state")))
-                            .child(line("CIK", v["cik"].to_string()))
+                            .child(line("Industry", format!("{industry} (SIC {})", s(&v.sic))))
+                            .child(line("Tickers", list(&v.tickers)))
+                            .child(line("Incorporated", s(&v.state)))
+                            .child(line("CIK", v.cik.to_string()))
                             .child(line(
                                 "Fiscal year ends",
                                 if fy.len() == 4 {
@@ -188,26 +187,26 @@ fn overview(p: &mut Page, cx: &mut Context<Page>) -> AnyElement {
                                     fy
                                 },
                             ))
-                            .child(line("Latest report", s("last_report"))),
+                            .child(line("Latest report", s(&v.last_report))),
                     )
                     .child(
                         div()
                             .flex_1()
                             .flex()
                             .flex_col()
-                            .child(line("Address", s("address")))
-                            .child(line("Phone", s("phone")))
+                            .child(line("Address", v.address.clone()))
+                            .child(line("Phone", s(&v.phone)))
                             .child(line(
                                 "Website",
-                                if s("website").is_empty() { "—".into() } else { s("website") },
+                                if s(&v.website).is_empty() { "—".into() } else { s(&v.website) },
                             )),
                     ),
             )
             .child(section(&format!("Filings · {}", filings.len())))
             .child(div().flex().flex_col().children(filings.into_iter().enumerate().map(
                 |(i, f)| {
-                    let url = f["url"].as_str().unwrap_or("").to_string();
-                    let form = f["form"].as_str().unwrap_or("").to_string();
+                    let url = f.url.clone();
+                    let form = f.form.clone();
                     let c = form_color(&form);
                     div()
                         .id(("filing", i))
@@ -218,11 +217,7 @@ fn overview(p: &mut Page, cx: &mut Context<Page>) -> AnyElement {
                         .px(px(4.))
                         .cursor_pointer()
                         .hover(|d| d.bg(t::c(0.05)))
-                        .child(div().w(px(90.)).child(num(
-                            f["filed"].as_str().unwrap_or("").to_string(),
-                            11.0,
-                            t::dim(),
-                        )))
+                        .child(div().w(px(90.)).child(num(f.filed.clone(), 11.0, t::dim())))
                         .child(
                             div().w(px(64.)).child(
                                 div()
@@ -234,7 +229,7 @@ fn overview(p: &mut Page, cx: &mut Context<Page>) -> AnyElement {
                             ),
                         )
                         .child(div().flex_1().min_w(px(0.)).child(t::body(
-                            f["description"].as_str().unwrap_or("").to_string(),
+                            f.description.unwrap_or_default(),
                             11.0,
                             t::text_a(0.8),
                         )))
@@ -250,19 +245,16 @@ fn news(p: &mut Page, cx: &mut Context<Page>) -> AnyElement {
     if p.got("news").is_none() && !p.busy("news") && p.failed("news").is_none() {
         p.fetch("news", vec!["news".into(), sym, "--limit".into(), "150".into()], cx);
     }
+    let answer = p.read::<News>("news");
     if let Some(w) = wait(p, "news", "news") {
         return w;
     }
     let sym = sym_of(p);
-    let items: Vec<Value> =
-        p.got("news").and_then(|v| v["items"].as_array().cloned()).unwrap_or_default();
-    let mine: Vec<Value> = items
+    let mine: Vec<NewsItem> = answer
+        .map(|news| news.items.clone())
+        .unwrap_or_default()
         .into_iter()
-        .filter(|n| {
-            n["symbols"]
-                .as_array()
-                .is_some_and(|a| a.iter().any(|s| s.as_str() == Some(&sym)) && a.len() <= 4)
-        })
+        .filter(|n| n.symbols.as_ref().is_some_and(|a| a.contains(&sym) && a.len() <= 4))
         .collect();
     if mine.is_empty() {
         return div()
@@ -286,7 +278,7 @@ fn news(p: &mut Page, cx: &mut Context<Page>) -> AnyElement {
     let mut rows: Vec<AnyElement> = Vec::new();
     let mut last = String::new();
     for (i, n) in mine.into_iter().enumerate() {
-        let at = n["t"].as_i64().unwrap_or(0);
+        let at = n.time;
         let g = group(at);
         if g != last {
             rows.push(
@@ -300,14 +292,9 @@ fn news(p: &mut Page, cx: &mut Context<Page>) -> AnyElement {
             );
             last = g;
         }
-        let url = n["url"].as_str().unwrap_or("").to_string();
-        let others: Vec<String> = n["symbols"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(|s| s.as_str().map(str::to_string))
-            .filter(|s| *s != sym)
-            .collect();
+        let url = n.url.clone().unwrap_or_default();
+        let others: Vec<String> =
+            n.symbols.iter().flatten().filter(|s| **s != sym).cloned().collect();
         rows.push(
             div()
                 .id(("co-news", i))
@@ -334,7 +321,7 @@ fn news(p: &mut Page, cx: &mut Context<Page>) -> AnyElement {
                                 .gap(px(8.))
                                 .child(div().px(px(5.)).border_1().border_color(t::c(0.16)).child(
                                     cap(
-                                        n["source"].as_str().unwrap_or("").to_uppercase(),
+                                        n.source.as_deref().unwrap_or("").to_uppercase(),
                                         8.5,
                                         t::text_a(0.6),
                                     ),
@@ -343,17 +330,9 @@ fn news(p: &mut Page, cx: &mut Context<Page>) -> AnyElement {
                                     num(format!("also {}", others.join(" ")), 9.5, t::faint())
                                 })),
                         )
-                        .child(t::body(
-                            n["headline"].as_str().unwrap_or("").to_string(),
-                            13.0,
-                            t::text(),
-                        ))
-                        .when(!n["summary"].as_str().unwrap_or("").is_empty(), |d| {
-                            d.child(t::body(
-                                n["summary"].as_str().unwrap_or("").to_string(),
-                                11.0,
-                                t::text_a(0.65),
-                            ))
+                        .child(t::body(n.headline.clone().unwrap_or_default(), 13.0, t::text()))
+                        .when_some(n.summary.clone().filter(|s| !s.is_empty()), |d, summary| {
+                            d.child(t::body(summary, 11.0, t::text_a(0.65)))
                         }),
                 )
                 .child(nt_kit::icon(Icon::Link, 10.0, t::faint()))

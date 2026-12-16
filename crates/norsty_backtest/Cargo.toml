@@ -18,6 +18,7 @@ serde_json.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
+norsty_sim.workspace = true
 norsty_alpaca.workspace = true
 tokio.workspace = true
 jiff.workspace = true

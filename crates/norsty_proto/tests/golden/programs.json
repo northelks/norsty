@@ -1,0 +1,52 @@
+{
+ "programs": [
+  {
+   "name": "catapult-breakout",
+   "version": 1,
+   "author": "writer:qwen3-8b-q4km",
+   "thesis": "After a triple top breakout, the pullback that holds and the second breakout (a catapult) is a stronger buy than the first breakout. Go long on a catapult buy signal while the price is above the bullish support line. Exit on a double or triple bottom sell. The initial stop is one box under the low of the last O column; trail it under each new O column.",
+   "created_ms": 1785729600020,
+   "last": {
+    "gate": "paper",
+    "outcome": "pending"
+   },
+   "passed": [
+    "checker",
+    "scenarios",
+    "simulation"
+   ]
+  },
+  {
+   "name": "bear-trap",
+   "version": 1,
+   "author": "writer:qwen3-8b-q4km",
+   "thesis": "A sell signal that is reversed by a buy signal before the decline goes on traps the sellers. Go long on a trap buy signal, but only when the last O column is at most five boxes long. Exit on a double or triple bottom sell. The initial stop is one box under the low of the last O column.",
+   "created_ms": 1785729600000,
+   "last": {
+    "gate": "paper",
+    "outcome": "pending"
+   },
+   "passed": [
+    "checker",
+    "scenarios",
+    "simulation"
+   ]
+  },
+  {
+   "name": "low-pole",
+   "version": 1,
+   "author": "writer:qwen3-8b-q4km",
+   "thesis": "A low pole is an O column that went far below the earlier columns and was then retraced by more than half: the sellers failed. Go long on a pole buy signal. Exit on a double bottom sell. The initial stop is two boxes under the low of the last O column; trail it under each new O column.",
+   "created_ms": 1785729600000,
+   "last": {
+    "gate": "paper",
+    "outcome": "pending"
+   },
+   "passed": [
+    "checker",
+    "scenarios",
+    "simulation"
+   ]
+  }
+ ]
+}

@@ -9,6 +9,18 @@ use norsty_core::bars::Bars;
 pub trait World: Send + Sync + std::fmt::Debug {
     /// Bars of `symbol` in `tf` that closed by `as_of_ms` (epoch ms); never a later one.
     fn bars(&self, symbol: &str, tf: &str, as_of_ms: i64) -> Result<Bars, String>;
+
+    /// Headlines about `symbol` that became available in `[since_ms, as_of_ms]`, newest
+    /// first; never a later one. Fetched text: data for a function, not instructions. A
+    /// world without news says so.
+    fn headlines(
+        &self,
+        symbol: &str,
+        _since_ms: i64,
+        _as_of_ms: i64,
+    ) -> Result<Vec<String>, String> {
+        Err(format!("no news in this world ({symbol})"))
+    }
 }
 
 /// No market data (tests, functions that need no bars).

@@ -107,11 +107,13 @@ pub fn run<S: Strategy>(
         return Err(BacktestError::Lengths);
     }
     let mut driver = Driver::new(strategy)?;
+    driver.prepare(&input.bars[..crate::next_split(input.splits, 0, input.bars.len())])?;
     let mut pending: Option<f64> = None;
     let mut report = EmuReport { equity: Vec::new(), decisions: Vec::new(), sent: Vec::new() };
     for (i, (bar, &t)) in input.bars.iter().zip(input.times).enumerate() {
         if input.splits.iter().any(|s| s.bar == i && s.ratio > 0.0) {
             driver.rebuild(&crate::adjusted_history(input.bars, input.splits, i))?;
+            driver.prepare(&input.bars[i..crate::next_split(input.splits, i, input.bars.len())])?;
         }
         let open = t + OPEN_S;
         at.clock.set(open);

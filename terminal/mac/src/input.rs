@@ -166,7 +166,7 @@ pub fn scroll(x: f64, y: f64, dx: f64, dy: f64, shift: bool) -> bool {
     let p = screen_point(mtm, at);
     // SAFETY: a valid event made above; CGEventSetLocation only writes its position.
     unsafe {
-        CGEventSetLocation(foreign_types::ForeignType::as_ptr(&e) as *mut std::ffi::c_void, p)
+        CGEventSetLocation(foreign_types::ForeignType::as_ptr(&e).cast::<std::ffi::c_void>(), p)
     };
     if shift {
         e.set_flags(core_graphics::event::CGEventFlags::CGEventFlagShift);

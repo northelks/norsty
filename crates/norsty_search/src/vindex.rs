@@ -152,12 +152,13 @@ mod edge {
 
     use qdrant_edge::bm25_embed::{EdgeBm25, EdgeBm25Config};
     use qdrant_edge::{
-        CreateIndex, DecayKind, Direction, Distance, EdgeConfig, EdgeShard, EdgeVectorParams,
-        Expression, FacetRequest, FacetValue, FieldIndexOperations, Filter, Formula, Fusion, Mmr,
-        NamedQuery, OrderBy, PointId, PointInsertOperations, PointOperations, PointStructPersisted,
-        Prefetch, QueryEnum, QueryRequest, RecommendQuery, RetrieveRequest, ScoredPoint,
-        ScoringQuery, SearchParams, UpdateOperation, VectorInternal, VectorPersisted,
-        VectorStructInternal, VectorStructPersisted, WithPayloadInterface, WithVector,
+        ContextPair, CreateIndex, DecayKind, Direction, DiscoverQuery, Distance, EdgeConfig,
+        EdgeShard, EdgeVectorParams, Expression, FacetRequest, FacetValue, FieldIndexOperations,
+        Filter, Formula, Fusion, Mmr, NamedQuery, OrderBy, PointId, PointInsertOperations,
+        PointOperations, PointStructPersisted, Prefetch, QueryEnum, QueryRequest, RecommendQuery,
+        RetrieveRequest, ScoredPoint, ScoringQuery, SearchParams, UpdateOperation, VectorInternal,
+        VectorPersisted, VectorStructInternal, VectorStructPersisted, WithPayloadInterface,
+        WithVector,
     };
 
     use super::*;
@@ -317,6 +318,23 @@ mod edge {
             };
             let dense = if s.like.is_empty() {
                 s.vector.clone().map(|v| like(VectorInternal::Dense(v)))
+            } else if let Some(target) = s.vector.clone().filter(|_| !s.unlike.is_empty()) {
+                // Discovery: near the target, on the liked side of every liked/disliked pair.
+                let positives = self.vectors(&s.like)?;
+                let negatives = self.vectors(&s.unlike)?;
+                let pairs: Vec<ContextPair<VectorInternal>> = positives
+                    .iter()
+                    .flat_map(|p| negatives.iter().map(move |n| (p, n)))
+                    .take(DISCOVERY_PAIRS)
+                    .map(|(p, n)| ContextPair {
+                        positive: VectorInternal::Dense(p.clone()),
+                        negative: VectorInternal::Dense(n.clone()),
+                    })
+                    .collect();
+                Some(ScoringQuery::Vector(QueryEnum::Discover(NamedQuery {
+                    query: DiscoverQuery { target: VectorInternal::Dense(target), pairs },
+                    using: Some(DENSE.into()),
+                })))
             } else {
                 let positives = self.vectors(&s.like)?;
                 let negatives = self.vectors(&s.unlike)?;
@@ -709,6 +727,9 @@ pub fn matrix(
     Ok((pts.iter().map(|p| p.id).collect(), m))
 }
 
+/// The most liked/disliked pairs a discovery query weighs.
+const DISCOVERY_PAIRS: usize = 32;
+
 /// The dimension of the embedding model's vectors (BGE-small).
 pub const DIM: usize = 384;
 
@@ -866,6 +887,12 @@ mod tests {
             },
             Search { text: Some("earnings beat".into()), ..base.clone() },
             Search { like: vec![101, 103], unlike: vec![104], ..base.clone() },
+            Search {
+                vector: Some(vec![1.0, 3.0, 1.0]),
+                like: vec![101],
+                unlike: vec![104],
+                ..base.clone()
+            },
             Search { vector: Some(vec![1.0, 1.0, 1.0]), half_life: Some(5_000), ..base.clone() },
             Search { vector: Some(vec![1.0, 1.0, 1.0]), mmr: Some(0.5), ..base.clone() },
             Search {

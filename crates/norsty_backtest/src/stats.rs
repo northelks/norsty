@@ -172,19 +172,54 @@ pub fn deflated_sharpe(best: &[f64], sharpes: &[f64]) -> Option<f64> {
     if n < 2 || t < 10 {
         return None;
     }
-    let sr0 = expected_max_sharpe(sharpes);
-    let sr = sharpe(best);
-    let (g3, g4) = moments(best);
-    let den = 1.0 - g3 * sr + (g4 - 1.0) / 4.0 * sr * sr;
-    if den <= 0.0 {
-        return None;
-    }
-    Some(round(norm_cdf((sr - sr0) * ((t - 1) as f64).sqrt() / den.sqrt()), 4))
+    let (skew, kurtosis) = moments(best);
+    deflated(sharpe(best), expected_max_sharpe(sharpes), t, skew, kurtosis).map(|d| round(d, 4))
+}
+
+/// The deflated Sharpe of a per-bar Sharpe `sr` over `t` bars with returns of `skew` and
+/// `kurtosis` (not excess), against the luck threshold `sr0`; `None` when the moments make
+/// the variance estimate meaningless.
+#[must_use]
+pub fn deflated(sr: f64, sr0: f64, t: usize, skew: f64, kurtosis: f64) -> Option<f64> {
+    let den = 1.0 - skew * sr + (kurtosis - 1.0) / 4.0 * sr * sr;
+    (den > 0.0 && t > 1).then(|| norm_cdf((sr - sr0) * ((t - 1) as f64).sqrt() / den.sqrt()))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Sharpes of `n` tries with sample variance `variance` (alternating around zero).
+    fn tries(n: usize, variance: f64) -> Vec<f64> {
+        let spread = (variance * (n as f64 - 1.0) / n as f64).sqrt();
+        (0..n).map(|i| if i % 2 == 0 { spread } else { -spread }).collect()
+    }
+
+    /// The numerical example of Bailey and López de Prado's paper on the deflated Sharpe: an
+    /// annualised Sharpe of 2.5 over 1250 days, skew -3, kurtosis 10, the best of 100 tries
+    /// whose annualised Sharpes vary by 0.5; worked by hand from their formulas.
+    #[test]
+    fn the_papers_example() {
+        let days = 250.0f64;
+        let sr0 = expected_max_sharpe(&tries(100, 0.5 / days));
+        assert!((sr0 - 0.1132).abs() < 5e-4, "{sr0}");
+        let sr = 2.5 / days.sqrt();
+        let dsr = deflated(sr, sr0, 1250, -3.0, 10.0).unwrap();
+        assert!((dsr - 0.900).abs() < 2e-3, "{dsr}");
+    }
+
+    /// More tries of the same spread raise the luck threshold and lower the deflated Sharpe.
+    #[test]
+    fn more_tries_are_stricter() {
+        let thresholds: Vec<f64> =
+            [2, 10, 100, 1000].iter().map(|&n| expected_max_sharpe(&tries(n, 0.01))).collect();
+        assert!(thresholds.windows(2).all(|w| w[0] < w[1]), "{thresholds:?}");
+        let sr = 0.15;
+        let deflated: Vec<f64> =
+            thresholds.iter().map(|&sr0| deflated(sr, sr0, 500, 0.0, 3.0).unwrap()).collect();
+        assert!(deflated.windows(2).all(|w| w[0] > w[1]), "{deflated:?}");
+        assert!(expected_max_sharpe(&[0.3]) == 0.0);
+    }
 
     #[test]
     fn normal_quantiles() {

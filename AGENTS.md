@@ -15,7 +15,7 @@ guide for everyone who changes the code: people and their coding agents.
   supervisors, memory, one clock, a journal for replay), on Claude and on local models.
   They write programs; the gates (checker → scenarios → simulation → held-out check →
   emulator → shadow) decide which may trade.
-- **The Terminal** (`terminal/`, GPUI, its own Cargo workspace): Research and Agents;
+- **The Terminal** (`terminal/`, GPUI, in the root workspace out of its default members): Research and Agents;
   Company, Settings and the program reader are windows. It starts on a bundled synthetic
   market (the MVP demo) and reaches Alpaca only with the user's own keys.
 - The CLI `norsty` does the work behind the Terminal (data, the feed, agents, programs) and
@@ -68,11 +68,11 @@ tools/ci.sh                                    # fmt, clippy, tests, cargo-deny,
 cargo build --release -p norsty_cli            # the `norsty` binary (the Terminal calls it)
 target/release/norsty data demo DIR            # the synthetic demo market
 target/release/norsty data bars SYM --refresh  # bars from Alpaca (your keys in .env)
-target/release/norsty feed                     # the live feed the Terminal reads
+target/release/norsty serve                    # the core's JSON-RPC interface the Terminal runs
 target/release/norsty programs list|gate NAME  # agents' programs and their gates
 target/release/norsty run write|think ...      # the writing agent; researcher, critic, auditor
 target/release/norsty mcp                      # the MCP server for Claude
-cd terminal && cargo run --release             # the Terminal (see terminal/AGENTS.md)
+cargo run --release -p norsty-terminal         # the Terminal (see terminal/AGENTS.md)
 ```
 
 ## Commits

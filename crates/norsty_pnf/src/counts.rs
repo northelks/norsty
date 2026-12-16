@@ -52,6 +52,11 @@ pub enum Measure {
     Row {
         row: i64,
     },
+    /// De Villiers and Taylor's 3-box horizontal count: the 1-box row method on a chart of
+    /// a larger reversal, the row's width times the reversal.
+    RowTimesReversal {
+        row: i64,
+    },
 }
 
 /// A price target and its life.
@@ -115,6 +120,18 @@ const fn edge(c: &Column) -> i64 {
 }
 
 /// The near edge: the bottom of an X, the top of an O.
+/// The far edge column `k` had reached by bar `bar`: only its boxes filled by then. The
+/// column's first box, when even that came later.
+fn edge_by(chart: &Chart, k: usize, bar: usize) -> i64 {
+    let column = chart.columns[k];
+    let reached = (column.lo..=column.hi).filter(|&level| chart.fill_bar(k, level) <= bar);
+    let far = match column.kind {
+        Kind::X => reached.max(),
+        Kind::O => reached.min(),
+    };
+    far.unwrap_or_else(|| base(&column))
+}
+
 const fn base(c: &Column) -> i64 {
     match c.kind {
         Kind::X => c.lo,
@@ -234,8 +251,12 @@ pub fn vertical(chart: &Chart, events: &[Event]) -> Vec<Count> {
             anchor,
             target: toward(side, anchor, boxes * rev),
             entry: toward(side, edge(&col), 1),
-            // The first opposite signal: past the end of the correction column.
-            stops: [toward(side.opposite(), edge(&next), 1), toward(side.opposite(), anchor, 1)],
+            // The first opposite signal: past the end of the correction column as far as it
+            // had gone when the count was established; its later boxes are not known then.
+            stops: [
+                toward(side.opposite(), edge_by(chart, k + 1, next.i0), 1),
+                toward(side.opposite(), anchor, 1),
+            ],
             established: next.i0,
             activated: None,
             achieved: None,
@@ -314,49 +335,128 @@ pub fn horizontal(chart: &Chart) -> Vec<Count> {
 /// 1-box counts across the row with most boxes of the congestion each semi-catapult breaks.
 #[must_use]
 pub fn one_box(chart: &Chart, events: &[Event]) -> Vec<Count> {
-    let cols = &chart.columns;
-    let mut out = Vec::new();
-    for e in events {
-        let Pattern::SemiCatapult { width } = e.pattern else { continue };
-        let span = e.column - width..e.column;
-        let lo = span.clone().map(|j| cols[j].lo).min().unwrap_or(e.level);
-        let hi = span.clone().map(|j| cols[j].hi).max().unwrap_or(e.level);
-        // The row crossed most often; of equals, the one nearest the middle, then the lower.
-        let filled =
-            |row: i64| span.clone().filter(move |&j| cols[j].lo <= row && row <= cols[j].hi);
-        let middle = lo + hi;
-        let Some(row) = (lo..=hi).max_by_key(|&r| (filled(r).count(), -(2 * r - middle).abs(), -r))
-        else {
-            continue;
-        };
-        let (first, last) = (filled(row).next(), filled(row).next_back());
-        let (Some(first), Some(last)) = (first, last) else { continue };
-        let boxes = (last - first + 1) as i64;
-        let pattern_low = match e.side {
-            Side::Buy => lo,
-            Side::Sell => hi,
-        };
-        // A 1-box count is negated past the pattern, not past its row: follow it with the
-        // pattern's far end as the anchor, then put the row back.
-        let count = Count {
-            measure: Measure::Row { row },
-            side: e.side,
-            column: e.column,
-            boxes,
-            anchor: pattern_low,
-            target: toward(e.side, row, boxes),
-            entry: e.level,
-            stops: [toward(e.side.opposite(), row, 1), toward(e.side.opposite(), pattern_low, 1)],
-            established: e.bar,
-            activated: None,
-            achieved: None,
-            negated: None,
-        };
-        let mut counted = live(chart, count, e.column);
-        counted.anchor = row;
-        out.push(counted);
+    one_box_by(chart, events, RowRule::Busiest)
+}
+
+/// Which row of a congestion a 1-box horizontal count is taken across (ch. 5 gives four
+/// methods and finds their targets close).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum RowRule {
+    /// The row with most boxes filled: the pattern's balancing point (the first method, ours
+    /// by default).
+    Busiest,
+    /// The middle row of the pattern.
+    Middle,
+    /// The row of the breakout box.
+    Breakout,
+    /// The row where the breakout column starts.
+    BreakoutBase,
+}
+
+/// The 1-box horizontal counts with the row chosen by `rule`.
+#[must_use]
+pub fn one_box_by(chart: &Chart, events: &[Event], rule: RowRule) -> Vec<Count> {
+    events
+        .iter()
+        .filter_map(|e| {
+            let Pattern::SemiCatapult { width } = e.pattern else { return None };
+            row_count(chart, e, e.column - width..e.column, 1, rule, |row| Measure::Row { row })
+        })
+        .collect()
+}
+
+/// De Villiers and Taylor's 3-box horizontal counts (ch. 5): for each basic breakout on a
+/// chart of a reversal of two or more, the row with most boxes across the congestion it broke
+/// out of, its width times the reversal from that row. Not part of [`find`]: the chapter
+/// gives it as a method out of use, kept for continuation patterns.
+#[must_use]
+pub fn de_villiers_taylor(chart: &Chart, events: &[Event]) -> Vec<Count> {
+    if chart.reversal < 2 {
+        return Vec::new();
     }
-    out
+    events
+        .iter()
+        .filter(|e| {
+            matches!(e.pattern, Pattern::Double | Pattern::Triple | Pattern::Multiple { .. })
+        })
+        .filter_map(|e| {
+            let congestion = crate::patterns::congestion_before(chart, e)?;
+            row_count(
+                chart,
+                e,
+                congestion.first..congestion.last + 1,
+                chart.reversal,
+                RowRule::Busiest,
+                |row| Measure::RowTimesReversal { row },
+            )
+        })
+        .collect()
+}
+
+/// The row count of `e` across columns `span`: the row crossed most often, its width times
+/// `by`, projected from the row toward the breakout.
+fn row_count(
+    chart: &Chart,
+    e: &Event,
+    span: std::ops::Range<usize>,
+    by: i64,
+    rule: RowRule,
+    measure: impl Fn(i64) -> Measure,
+) -> Option<Count> {
+    let cols = &chart.columns;
+    let lo = span.clone().map(|j| cols[j].lo).min().unwrap_or(e.level);
+    let hi = span.clone().map(|j| cols[j].hi).max().unwrap_or(e.level);
+    // The row crossed most often; of equals, the one nearest the middle, then the one nearer
+    // the pattern's far end (the lower for a buy, the higher for a sell), so a flipped chart
+    // picks the mirrored row.
+    let filled = |row: i64| span.clone().filter(move |&j| cols[j].lo <= row && row <= cols[j].hi);
+    let middle = lo + hi;
+    let far = match e.side {
+        Side::Buy => -1,
+        Side::Sell => 1,
+    };
+    let busiest =
+        || (lo..=hi).max_by_key(|&r| (filled(r).count(), -(2 * r - middle).abs(), far * r));
+    let breakout = cols[e.column];
+    let row = match rule {
+        RowRule::Busiest => busiest()?,
+        // The lower middle for a buy, the upper for a sell: mirrored charts agree.
+        RowRule::Middle => match e.side {
+            Side::Buy => middle.div_euclid(2),
+            Side::Sell => (middle + 1).div_euclid(2),
+        },
+        RowRule::Breakout => toward(e.side.opposite(), e.level, 1).clamp(lo, hi),
+        RowRule::BreakoutBase => match e.side {
+            Side::Buy => breakout.lo,
+            Side::Sell => breakout.hi,
+        }
+        .clamp(lo, hi),
+    };
+    let (first, last) = (filled(row).next()?, filled(row).next_back()?);
+    let boxes = (last - first + 1) as i64;
+    let pattern_low = match e.side {
+        Side::Buy => lo,
+        Side::Sell => hi,
+    };
+    // A row count is negated past the pattern, not past its row: follow it with the
+    // pattern's far end as the anchor, then put the row back.
+    let count = Count {
+        measure: measure(row),
+        side: e.side,
+        column: e.column,
+        boxes,
+        anchor: pattern_low,
+        target: toward(e.side, row, boxes * by),
+        entry: e.level,
+        stops: [toward(e.side.opposite(), row, 1), toward(e.side.opposite(), pattern_low, 1)],
+        established: e.bar,
+        activated: None,
+        achieved: None,
+        negated: None,
+    };
+    let mut counted = live(chart, count, e.column);
+    counted.anchor = row;
+    Some(counted)
 }
 
 /// Counts whose targets lie within `within_pct` percent of each other, among those open at
@@ -389,4 +489,108 @@ pub fn clusters(chart: &Chart, counts: &[Count], bar: usize, within_pct: f64) ->
 #[must_use]
 pub fn retracements(from: f64, to: f64) -> [(f64, f64); 3] {
     [0.382, 0.5, 0.618].map(|r| (r, to - (to - from) * r))
+}
+
+/// The counts open at bar `bar` on each side: upside, downside (ch. 5, opposing counts). A
+/// chart can be under both at once; the side with more open, and closer, pulls harder.
+#[must_use]
+pub fn opposing_at(counts: &[Count], bar: usize) -> (Vec<Count>, Vec<Count>) {
+    let open =
+        |side: Side| counts.iter().filter(|c| c.side == side && c.open_at(bar)).copied().collect();
+    (open(Side::Buy), open(Side::Sell))
+}
+
+/// What the counts of a period say about a trend (ch. 5, assessing trend strength): counts
+/// its way achieved and counts against it negated reinforce it; counts against it achieved,
+/// and counts its way negated or cancelled before activation, weaken it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TrendCounts {
+    pub with_achieved: usize,
+    pub against_negated: usize,
+    pub against_achieved: usize,
+    pub with_negated: usize,
+    /// Counts its way negated without ever being activated.
+    pub with_never_activated: usize,
+}
+
+impl TrendCounts {
+    #[must_use]
+    pub const fn reinforcing(&self) -> usize {
+        self.with_achieved + self.against_negated
+    }
+
+    #[must_use]
+    pub const fn weakening(&self) -> usize {
+        self.against_achieved + self.with_negated + self.with_never_activated
+    }
+}
+
+/// The counts established from bar `from` on, read at bar `bar`, for a trend `with` way.
+#[must_use]
+pub fn trend_counts(counts: &[Count], with: Side, from: usize, bar: usize) -> TrendCounts {
+    let by = |stage: Option<usize>| stage.is_some_and(|b| b <= bar);
+    let mut out = TrendCounts::default();
+    for count in counts.iter().filter(|c| c.established >= from && c.established <= bar) {
+        let (achieved, negated) = (by(count.achieved), by(count.negated));
+        if count.side == with {
+            out.with_achieved += usize::from(achieved);
+            if negated {
+                if by(count.activated) {
+                    out.with_negated += 1;
+                } else {
+                    out.with_never_activated += 1;
+                }
+            }
+        } else {
+            out.against_achieved += usize::from(achieved);
+            out.against_negated += usize::from(negated);
+        }
+    }
+    out
+}
+
+/// The counts `side` way established by bar `bar` and not achieved by then (ch. 5,
+/// unfulfilled counts): read where a trend ends, they are a sign it has.
+#[must_use]
+pub fn unfulfilled_at(counts: &[Count], side: Side, bar: usize) -> Vec<Count> {
+    counts
+        .iter()
+        .filter(|c| c.side == side && c.established <= bar && c.achieved.is_none_or(|a| a > bar))
+        .copied()
+        .collect()
+}
+
+/// How the counts of an instrument have fared by a bar (ch. 5, a good or a bad counter):
+/// the record says how far to trust its current counts.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Record {
+    pub met: usize,
+    pub negated: usize,
+    pub open: usize,
+}
+
+impl Record {
+    /// Counts met among those decided, if any were.
+    #[must_use]
+    pub fn hit_rate(&self) -> Option<f64> {
+        let decided = self.met + self.negated;
+        (decided > 0).then(|| self.met as f64 / decided as f64)
+    }
+}
+
+/// The record of `counts` as known at bar `bar`: only stages known by then decide a count.
+#[must_use]
+pub fn record_at(counts: &[Count], bar: usize) -> Record {
+    let by = |stage: Option<usize>| stage.is_some_and(|b| b <= bar);
+    let mut out = Record::default();
+    for count in counts.iter().filter(|c| c.established <= bar) {
+        if by(count.achieved) {
+            out.met += 1;
+        } else if by(count.negated) {
+            out.negated += 1;
+        } else {
+            out.open += 1;
+        }
+    }
+    out
 }

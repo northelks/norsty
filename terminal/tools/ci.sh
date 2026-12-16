@@ -1,18 +1,18 @@
 #!/usr/bin/env bash
 # Local CI of Norsty Terminal: format, clippy, tests and the broker boundary; NB_E2E=1 also
 # walks the running app (needs a screen). The core crates have their own CI at the
-# repository root (`../tools/ci.sh`).
+# repository root (`../tools/ci.sh`); both share the root workspace and its lock.
 set -euo pipefail
-root="$(cd "$(dirname "$0")/.." && pwd)"
+root="$(cd "$(dirname "$0")/../.." && pwd)"
 export PATH="/opt/homebrew/opt/rustup/bin:$HOME/.cargo/bin:$PATH"
 cd "$root"
 
 echo "== format and clippy"
 cargo fmt --all --check
-tools/clippy.sh
+terminal/tools/clippy.sh
 
 echo "== tests"
-cargo test -q --release --workspace
+cargo test -q --release -p nt_kit -p nt_motion -p nt_charts -p nt_data -p nt_mac -p norsty-terminal -p xtask
 
 echo "== the Terminal knows no broker (cargo xtask boundary)"
 cargo xtask boundary

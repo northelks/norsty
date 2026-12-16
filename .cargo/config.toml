@@ -1,5 +1,10 @@
 # A compiler cache speeds rebuilds if you have one: `RUSTC_WRAPPER=sccache cargo build`.
 
+[alias]
+# The Terminal's tools (terminal/xtask).
+xtask = "run -q --release -p xtask --"
+
+
 [env]
 # mistral.rs (norsty_local, `--features local`) compiles its Metal kernels at run time
 # instead of at build time, so the build needs no Xcode Metal Toolchain.

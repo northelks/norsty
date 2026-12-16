@@ -1,12 +1,19 @@
 [workspace]
 resolver = "3"
-members = ["crates/*", "strategies"]
-exclude = ["fuzz", "terminal"]
+# The Terminal (`terminal/`, GPUI) is in the workspace with one lock, but out of the
+# default members, so a plain `cargo build` or `cargo test` stays on the core.
+members = [
+  "crates/*", "strategies",
+  "terminal/kit", "terminal/motion", "terminal/charts", "terminal/data", "terminal/mac",
+  "terminal/app", "terminal/xtask",
+]
+default-members = ["crates/*", "strategies"]
+exclude = ["fuzz"]
 
 [workspace.package]
-version = "0.1.0-mvp.308"
+version = "0.1.0-mvp.427"
 edition = "2024"
-license = "Apache-2.0"
+license = "MIT OR Apache-2.0"
 repository = "https://github.com/northelks/norsty"
 publish = false
 
@@ -63,6 +70,8 @@ wildcard_enum_match_arm = "warn"
 
 [workspace.dependencies]
 anyhow = "1.0.104"
+# Snapshot tests of readings (plan C10).
+insta = { version = "1", features = ["json"] }
 axum = { version = "0.8.9", features = ["ws"] }
 clap = { version = "4.6.9", features = ["derive", "env"] }
 dotenvy = "0.15.7"
@@ -99,7 +108,9 @@ toml = "1.2"
 tokio = { version = "1.54.1", features = ["full"] }
 tracing = "0.1.44"
 
+norsty_api = { path = "crates/norsty_api" }
 norsty_core = { path = "crates/norsty_core" }
+norsty_proto = { path = "crates/norsty_proto" }
 norsty_data = { path = "crates/norsty_data" }
 norsty_dsl = { path = "crates/norsty_dsl" }
 norsty_programs = { path = "crates/norsty_programs" }
@@ -119,6 +130,17 @@ norsty_sim = { path = "crates/norsty_sim" }
 norsty_search = { path = "crates/norsty_search" }
 norsty_ingest = { path = "crates/norsty_ingest" }
 
+# The Terminal. GPUI from Zed main (crates.io 0.2.2 is far behind), pinned to one rev; bump
+# both lines together. gpui_platform picks the macOS backend; runtime_shaders: Metal
+# shaders compile at start, no Xcode Metal Toolchain needed.
+gpui = { git = "https://github.com/zed-industries/zed", rev = "ed8dc1b6ca115f3ce70117ebb448dfb61ea030bf" }
+gpui_platform = { git = "https://github.com/zed-industries/zed", rev = "ed8dc1b6ca115f3ce70117ebb448dfb61ea030bf", features = ["runtime_shaders", "font-kit"] }
+nt_kit = { path = "terminal/kit" }
+nt_motion = { path = "terminal/motion" }
+nt_charts = { path = "terminal/charts" }
+nt_data = { path = "terminal/data" }
+nt_mac = { path = "terminal/mac" }
+
 [profile.dev]
 # Line tables only: backtraces keep file and line, the target stays small (full debug
 # info of every dependency took 67 GB).
@@ -131,3 +153,7 @@ debug = false
 [profile.release]
 lto = "thin"
 codegen-units = 4
+
+# The Terminal keeps file and line in a crash's backtrace.
+[profile.release.package.norsty-terminal]
+debug = "line-tables-only"

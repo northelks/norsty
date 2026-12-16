@@ -18,6 +18,7 @@
 
 pub mod emu;
 pub mod ledger;
+pub mod optimise;
 pub mod paper;
 pub mod stats;
 pub mod study;
@@ -37,13 +38,18 @@ pub enum FillAt {
     NextOpen,
     /// At the close of the bar that made the decision (optimistic; for comparison only).
     SameClose,
+    /// At the middle of the high and low of the bar that made the decision: the book's
+    /// dealing in its optimisation chapter (ch. 8), kept to compare with it.
+    SameMid,
 }
 
 /// Which fees fills pay.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub enum Fees {
     /// Alpaca's US stock fees on the fill's day.
     Alpaca,
+    /// This percent of each fill's value, either way: the book's 1.5% (ch. 8).
+    Percent(f64),
     /// None (to isolate other effects).
     None,
 }
@@ -199,6 +205,7 @@ impl Book<'_> {
             Fees::Alpaca => {
                 alpaca(side, qty.abs(), dealt, self.times.get(bar).copied().unwrap_or(0)).total
             }
+            Fees::Percent(pct) => qty.abs() * dealt * pct / 100.0,
             Fees::None => 0.0,
         };
         self.cash -= qty * dealt + fees;
@@ -219,6 +226,18 @@ impl Book<'_> {
     }
 }
 
+/// The bar of the first split after `from` (the bars up to it read in one set of prices),
+/// or `len`.
+pub(crate) fn next_split(splits: &[Split], from: usize, len: usize) -> usize {
+    splits
+        .iter()
+        .filter(|s| s.bar > from && s.ratio > 0.0)
+        .map(|s| s.bar)
+        .min()
+        .unwrap_or(len)
+        .min(len)
+}
+
 /// Runs a strategy over one symbol.
 pub fn run<S: Strategy>(
     strategy: S,
@@ -229,6 +248,7 @@ pub fn run<S: Strategy>(
         return Err(BacktestError::Lengths);
     }
     let mut driver = Driver::new(strategy)?.traced(config.trace);
+    driver.prepare(&input.bars[..next_split(input.splits, 0, input.bars.len())])?;
     let mut book = Book {
         config,
         times: input.times,
@@ -249,6 +269,7 @@ pub fn run<S: Strategy>(
         if (splits_now - 1.0).abs() > f64::EPSILON {
             book.shares *= splits_now;
             driver.rebuild(&adjusted_history(input.bars, input.splits, i))?;
+            driver.prepare(&input.bars[i..next_split(input.splits, i, input.bars.len())])?;
         }
         if let Some(target) = pending.take() {
             book.fill(i, target, bar.open);
@@ -261,6 +282,7 @@ pub fn run<S: Strategy>(
             match config.fill_at {
                 FillAt::NextOpen => pending = Some(decision.target),
                 FillAt::SameClose => book.fill(i, decision.target, bar.close),
+                FillAt::SameMid => book.fill(i, decision.target, (bar.high + bar.low) / 2.0),
             }
         }
         equity.push(book.cash + book.shares * bar.close);

@@ -7,6 +7,12 @@
 //! ops); [`scene`] paints its ops in GPUI. The small charts (lines, equity) already go
 //! through it; the Market's interactive P&F and candles move over step by step.
 
+// The root workspace's lints, relaxed where GPUI's own idioms trip them.
+#![expect(
+    missing_debug_implementations,
+    reason = "GPUI views hold entities, tasks and closures that have no Debug"
+)]
+
 pub mod candles;
 pub mod levels;
 pub mod morph;
@@ -92,7 +98,7 @@ pub fn tag(w: &mut Window, cx: &mut App, x: f32, y: f32, text: String, bg: Hsla,
 
 /// A step for grid lines: 1, 2, 2.5 or 5 times a power of ten, about 44 px apart.
 pub fn nice_step(range: f64, px_h: f32) -> f64 {
-    let raw = range / (px_h / 44.0).max(1.0) as f64;
+    let raw = range / f64::from((px_h / 44.0).max(1.0));
     if !raw.is_finite() || raw <= 0.0 {
         return 1.0;
     }

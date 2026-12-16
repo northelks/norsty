@@ -142,7 +142,7 @@ impl CandleGeo {
         x > self.x + self.w && y >= self.y + self.h - 22.0 && y <= self.y + self.h + 2.0
     }
     pub fn price_at(&self, y: f32) -> f64 {
-        let u = ((self.y + self.h - y) / self.h) as f64;
+        let u = f64::from((self.y + self.h - y) / self.h);
         if self.log {
             (self.lo.ln() + u * (self.hi.ln() - self.lo.ln())).exp()
         } else {
@@ -162,12 +162,12 @@ impl CandleGeo {
         if self.bw <= 0.0 || self.n == 0 || x < self.x || x > self.x + self.w {
             return None;
         }
-        let i = (self.fstart + ((x - self.x) / self.bw) as f64).floor();
+        let i = (self.fstart + f64::from((x - self.x) / self.bw)).floor();
         (i >= 0.0 && (i as usize) < self.n).then_some(i as usize)
     }
     /// The item position under x (fractional, may be past the ends).
     pub fn item_at(&self, x: f32) -> f64 {
-        self.fstart + ((x - self.x) / self.bw.max(1e-3)) as f64
+        self.fstart + f64::from((x - self.x) / self.bw.max(1e-3))
     }
     pub fn x_of(&self, i: usize) -> f32 {
         self.x + ((i as f64 - self.fstart) as f32 + 0.5) * self.bw

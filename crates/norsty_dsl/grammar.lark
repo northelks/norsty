@@ -1,21 +1,28 @@
-// The strategy DSL of Norsty Terminal, v0 (plan R2). This one file is the grammar: the
+// Norsty Lisp v1, the strategy language of Norsty's agents. This one file is the grammar: the
 // docs, the writing agent's prompt and constrained decoding on a local model all come from
 // it. The checker (src/check.rs) adds what a grammar cannot say: ranges of numbers and the
 // risk rules. Forms come in this order; a comment runs from ";" to the end of the line.
 
 start: strategy
 
-strategy: "(" "strategy" NAME version chart entry exit* stop risk ")"
+strategy: "(" "strategy" NAME version chart (inform | relative)* entry exit* stop risk ")"
 version: "(" "version" INT ")"
 
 chart: "(" "chart" box reversal method ")"
 box: "(" "box-pct" NUMBER ")" | "(" "box-points" NUMBER ")"
 reversal: "(" "reversal" INT ")"
 method: "(" "method" METHOD ")"
+// An informing chart of the same bars, named for the conditions that read it (book ch. 6).
+inform: "(" "inform" NAME box reversal method ")"
+// The benchmark of the program's relative-strength chart, at most one (book ch. 7).
+relative: "(" "relative" TICKER ")"
 
 entry: "(" "entry" "long" trigger when? ")"
 exit: "(" "exit" trigger when? ")"
 trigger: "(" "on-signal" SIDE patterns ")" | "(" "on-column" KIND ")"
+       // Exits only: the target of the best count open at entry, columns since entry,
+       // the break of the bullish 45° line standing at entry.
+       | "(" "on-target" ")" | "(" "after-columns" INT ")" | "(" "on-line-break" ")"
 patterns: "(" "pattern" PATTERN+ ")"
 when: "(" "when" cond ")"
 
@@ -27,6 +34,13 @@ cond: "(" "and" cond cond+ ")"
     | "(" "above-trend-line" ")"
     | "(" "below-trend-line" ")"
     | "(" "match" seq ")"
+    | "(" "min-reward-risk" NUMBER ")"
+    | "(" "level-held" INT ")" | "(" "major" ")" | "(" "fulcrum" ")"
+    | "(" "line-strength" INT ")" | "(" "counter-hit-rate" NUMBER ")" | "(" "parabolic-up" ")"
+    | "(" "trend-up" NAME ")" | "(" "trend-down" NAME ")"
+    | "(" "averages-up" INT INT ")" | "(" "squeeze" ")" | "(" "count-cluster" NUMBER ")"
+    | "(" "low-risk" ")"
+    | "(" "rs-buy" ")" | "(" "rs-sell" ")" | "(" "rs-rising" ")"
 seq: "(" "seq" colpat+ ")"
 colpat: "(" KIND RANGE ")"
 
@@ -45,6 +59,7 @@ trail: "(" "trail" "(" "on-column" KIND ")" price ")"
 risk: "(" "risk" "(" "max-risk-pct" NUMBER ")" "(" "max-positions" INT ")" ")"
 
 NAME: /"[a-z0-9][a-z0-9-]*"/
+TICKER: /"[A-Z.\-]{1,10}"/
 METHOD: "close" | "high-low"
 SIDE: "buy" | "sell"
 KIND: "X" | "O"

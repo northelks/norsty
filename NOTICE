@@ -1,7 +1,8 @@
 Norsty
 Copyright 2026 Ihar Petushkou
 
-This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+This product is dual-licensed under the MIT License (see LICENSE-MIT) and the Apache
+License, Version 2.0 (see LICENSE-APACHE), at your option.
 
 It ships no market data. Prices, news and filings are downloaded by each user with their own
 accounts (Alpaca, SEC EDGAR, FRED) and stay on their machine.

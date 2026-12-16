@@ -126,3 +126,27 @@ pub fn trend_agrees(reading: &Reading, side: Side) -> bool {
         matches!((l.trend, side), (Trend::Bull, Side::Buy) | (Trend::Bear, Side::Sell))
     })
 }
+
+/// A price chart read next to its relative-strength chart (ch. 7): the RS chart has its own
+/// lines, signals, stance and counts, read the same way; a buy on the price chart means more
+/// when the RS chart is on a buy too (the stock outperforms as it rises).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Readings {
+    pub price: Reading,
+    pub relative: Reading,
+}
+
+impl Readings {
+    /// Whether the price chart's side and the RS chart's side are the same.
+    #[must_use]
+    pub fn agree(&self) -> bool {
+        self.price.side().is_some() && self.price.side() == self.relative.side()
+    }
+}
+
+/// Reads `price` and `relative` (its relative-strength chart, built from the bars known at the
+/// same moment, see [`crate::indicators::chart`]) at their last bars.
+#[must_use]
+pub fn read_with_relative(price: &Chart, relative: &Chart, rules: &Rules) -> Readings {
+    Readings { price: read(price, rules), relative: read(relative, rules) }
+}

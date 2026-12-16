@@ -30,6 +30,8 @@ pub struct Page {
     /// `norsty data …` asked by name, and their answers.
     pub jobs: HashMap<&'static str, std::sync::mpsc::Receiver<Result<serde_json::Value, String>>>,
     pub data: HashMap<&'static str, Result<serde_json::Value, String>>,
+    /// Answers already read as their wire type, by name; cleared when a new answer lands.
+    typed: HashMap<&'static str, std::rc::Rc<dyn std::any::Any>>,
     subs: Vec<Subscription>,
     _poll: Option<gpui::Task<()>>,
 }
@@ -38,16 +40,17 @@ impl Page {
     pub fn new(key: &'static str, arg: Option<Arg>, cx: &mut Context<Self>) -> Self {
         let hub = hub(cx);
         let subs = vec![cx.observe(&hub, |_, _, cx| cx.notify())];
-        let tab = match arg {
-            Some(Arg::Tab(i)) => i,
-            _ => 0,
+        let (tab, sub) = match arg {
+            Some(Arg::Tab(i)) => (i, 0),
+            Some(Arg::View(i, sub)) => (i, sub),
+            Some(Arg::Symbol(_)) | None => (0, 0),
         };
         Self {
             key,
             arg,
             hub,
             tab,
-            sub: 0,
+            sub,
             picked: None,
             inputs: HashMap::new(),
             nums: HashMap::new(),
@@ -57,6 +60,7 @@ impl Page {
             geo: Default::default(),
             jobs: HashMap::new(),
             data: HashMap::new(),
+            typed: HashMap::new(),
             subs,
             _poll: None,
         }
@@ -93,6 +97,7 @@ impl Page {
                             .filter_map(|(k, rx)| rx.try_recv().ok().map(|r| (k, r)))
                             .map(|(k, r)| {
                                 p.data.insert(k, r);
+                                p.typed.remove(k);
                                 *k
                             })
                             .collect::<Vec<_>>();
@@ -121,6 +126,31 @@ impl Page {
     /// The answer of `name`, when it came and was good.
     pub fn got(&self, name: &str) -> Option<&serde_json::Value> {
         self.data.get(name).and_then(|r| r.as_ref().ok())
+    }
+
+    /// The answer of `name` read as its wire type `T`, once per answer. One that does not
+    /// read becomes the failure of `name`.
+    pub fn read<T: serde::de::DeserializeOwned + 'static>(
+        &mut self,
+        name: &'static str,
+    ) -> Option<std::rc::Rc<T>> {
+        let value = self.got(name)?;
+        if let Some(typed) = self.typed.get(name).cloned()
+            && let Ok(typed) = typed.downcast::<T>()
+        {
+            return Some(typed);
+        }
+        match serde_json::from_value::<T>(value.clone()) {
+            Ok(typed) => {
+                let typed = std::rc::Rc::new(typed);
+                self.typed.insert(name, typed.clone());
+                Some(typed)
+            }
+            Err(error) => {
+                self.data.insert(name, Err(format!("the answer does not read: {error}")));
+                None
+            }
+        }
     }
 
     /// The error of `name`, when it failed.
@@ -204,6 +234,10 @@ pub fn page_tabs(p: &Page, names: &[&str], cx: &mut Context<Page>) -> AnyElement
             &items,
             p.tab,
             cx.listener(|p, i: &usize, _, cx| {
+                if p.tab != *i {
+                    // A tab's sub-views are its own: another tab starts at its first.
+                    p.sub = 0;
+                }
                 p.tab = *i;
                 p.picked = None;
                 cx.notify();

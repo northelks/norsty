@@ -36,9 +36,12 @@ pub fn check(program: &norsty_dsl::Program, market: &dyn Market) -> Result<Vec<V
         };
         let mut config = Config::default();
         config.shares = Shares::Whole;
-        let backtest =
-            norsty_backtest::run(norsty_dsl::Running::new(program.clone()), input, &config)
-                .map_err(|e| e.to_string())?;
+        let backtest = norsty_backtest::run(
+            crate::relative::running(program, market, &series.times),
+            input,
+            &config,
+        )
+        .map_err(|e| e.to_string())?;
         if backtest.decisions.len() < 2 {
             continue;
         }
@@ -53,9 +56,13 @@ pub fn check(program: &norsty_dsl::Program, market: &dyn Market) -> Result<Vec<V
         let mut emulator = norsty_emu::emulator::Emulator::new(ledger, dir.path(), actions);
         let venue =
             Venue { emulator: &mut emulator, clock: &clock, venue: "alpaca_live_emu", symbol };
-        let emulated =
-            emu::run(norsty_dsl::Running::new(program.clone()), input, venue, Shares::Whole)
-                .map_err(|e| e.to_string())?;
+        let emulated = emu::run(
+            crate::relative::running(program, market, &series.times),
+            input,
+            venue,
+            Shares::Whole,
+        )
+        .map_err(|e| e.to_string())?;
         let refused = emulated.sent.iter().filter(|s| s.outcome.is_err()).count();
         let (a, b) = (
             backtest.equity.last().copied().unwrap_or(0.0),

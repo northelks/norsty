@@ -48,9 +48,11 @@ pub fn plan<S: Strategy>(
     }
     let Some(last) = input.bars.len().checked_sub(1) else { return Ok(None) };
     let mut driver = Driver::new(strategy)?;
+    driver.prepare(&input.bars[..crate::next_split(input.splits, 0, input.bars.len())])?;
     for (i, bar) in input.bars.iter().enumerate() {
         if input.splits.iter().any(|s| s.bar == i && s.ratio > 0.0) {
             driver.rebuild(&crate::adjusted_history(input.bars, input.splits, i))?;
+            driver.prepare(&input.bars[i..crate::next_split(input.splits, i, input.bars.len())])?;
         }
         driver.bar(*bar);
     }

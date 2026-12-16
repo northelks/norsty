@@ -172,7 +172,7 @@ async fn handle(this: &WeakEntity<Shell>, req: Req, cx: &mut AsyncWindowContext)
             let what = req.s("do");
             // Window points: the events go to the window itself.
             let (ox, oy) = (0.0, 0.0);
-            let (x, y) = (ox + req.f("x") as f64, oy + req.f("y") as f64);
+            let (x, y) = (ox + f64::from(req.f("x")), oy + f64::from(req.f("y")));
             let (shift, cmd) = (req.on("shift"), req.on("cmd"));
             match what.as_str() {
                 "run" => {
@@ -208,8 +208,8 @@ async fn handle(this: &WeakEntity<Shell>, req: Req, cx: &mut AsyncWindowContext)
                     json!({"ok": ok})
                 }
                 "drag" => {
-                    let (x0, y0) = (ox + req.f("x0") as f64, oy + req.f("y0") as f64);
-                    let (x1, y1) = (ox + req.f("x1") as f64, oy + req.f("y1") as f64);
+                    let (x0, y0) = (ox + f64::from(req.f("x0")), oy + f64::from(req.f("y0")));
+                    let (x1, y1) = (ox + f64::from(req.f("x1")), oy + f64::from(req.f("y1")));
                     let steps =
                         req.q.get("steps").and_then(|v| v.parse().ok()).unwrap_or(12usize).max(1);
                     mouse(Mouse::Move, x0, y0, false, 0, shift, cmd);
@@ -234,7 +234,7 @@ async fn handle(this: &WeakEntity<Shell>, req: Req, cx: &mut AsyncWindowContext)
                 }
                 "scroll" => {
                     mouse(Mouse::Move, x, y, false, 0, shift, cmd);
-                    let ok = scroll(x, y, req.f("dx") as f64, req.f("dy") as f64, shift);
+                    let ok = scroll(x, y, f64::from(req.f("dx")), f64::from(req.f("dy")), shift);
                     frame(cx).await;
                     json!({"ok": ok})
                 }

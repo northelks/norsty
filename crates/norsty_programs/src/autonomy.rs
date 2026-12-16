@@ -224,7 +224,7 @@ pub async fn step<B: Broker>(
             }
             let per_position = capital / f64::from(a.program.risk.max_positions);
             let Some(mut plan) = paper::plan(
-                norsty_dsl::Running::new(a.program.clone()),
+                crate::relative::running(&a.program, market, &series.times),
                 &symbol,
                 input,
                 per_position,

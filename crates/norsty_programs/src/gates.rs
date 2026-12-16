@@ -16,7 +16,7 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use norsty_backtest::ledger::{self, Trial};
+use norsty_backtest::ledger::{self, Near, Trial};
 use norsty_backtest::{Config, Input, Report};
 use norsty_pnf::Bar;
 use norsty_pnf::adjust::Split;
@@ -37,6 +37,9 @@ pub const SHADOW_DAYS: usize = 20;
 pub const SHADOW_DECISIONS: usize = 5;
 /// The symbols a simulation runs on: the first of the universe (the top by dollar volume).
 pub const GATE_SYMBOLS: usize = 100;
+/// How close by its rules an earlier program of another name must be to be noted as the
+/// same idea (`norsty_dsl::identity::distance`, a share of the parts not in common).
+pub const NEAR: f64 = 0.25;
 
 /// A gate.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
@@ -237,9 +240,12 @@ fn measure_runs(
         if cut.times.iter().filter(|t| **t >= from).count() < 20 || cut.bars.len() < 60 {
             continue;
         }
-        let report: Report =
-            norsty_backtest::run(norsty_dsl::Running::new(program.clone()), cut.input(), &config)
-                .map_err(|e| e.to_string())?;
+        let report: Report = norsty_backtest::run(
+            crate::relative::running(program, market, &cut.times),
+            cut.input(),
+            &config,
+        )
+        .map_err(|e| e.to_string())?;
         symbols += 1;
         trades += report
             .trades
@@ -298,7 +304,35 @@ impl Gates<'_> {
         format!("program/{name}")
     }
 
-    fn trial(&self, stored: &Stored, gate: Gate, m: &Measure) -> Trial {
+    /// The nearest earlier program of another name by its rules, when near enough to be the
+    /// same idea renamed (plan Q2).
+    fn near(
+        &self,
+        stored: &Stored,
+        program: &norsty_dsl::Program,
+    ) -> Result<Option<Near>, GateError> {
+        let mut best: Option<Near> = None;
+        for other in self.store.list()? {
+            if other.name == stored.name || other.created_ms > stored.created_ms {
+                continue;
+            }
+            let Ok(parsed) = norsty_dsl::parse(&other.source) else { continue };
+            let distance = norsty_dsl::identity::distance(program, &parsed);
+            if distance <= NEAR && best.as_ref().is_none_or(|b| distance < b.distance) {
+                best = Some(Near { program: other.id(), distance });
+            }
+        }
+        Ok(best)
+    }
+
+    fn trial(
+        &self,
+        stored: &Stored,
+        identity: &str,
+        gate: Gate,
+        m: &Measure,
+        near: Option<Near>,
+    ) -> Trial {
         Trial {
             family: Self::family(&stored.name),
             symbol: format!("top{GATE_SYMBOLS}"),
@@ -310,6 +344,8 @@ impl Gates<'_> {
             trades: m.trades,
             world: "history".to_owned(),
             lineage: stored.parent.clone(),
+            identity: Some(identity.to_owned()),
+            near,
         }
     }
 
@@ -356,6 +392,8 @@ impl Gates<'_> {
         rows: &[GateRow],
     ) -> Result<GateRow, GateError> {
         let passed = |ok: bool| if ok { Outcome::Passed } else { Outcome::Failed };
+        // What the program does, apart from how it is written: the trials' identity.
+        let identity = norsty_dsl::identity::identity(program);
         Ok(match gate {
             Gate::Checker => self.row(gate, Outcome::Passed, json!({ "program": stored.id() })),
             Gate::Scenarios => {
@@ -365,17 +403,21 @@ impl Gates<'_> {
             Gate::Simulation => {
                 let m = measure(program, self.market, day(AGENTS_FROM), day(HELD_OUT_FROM))
                     .map_err(GateError::Run)?;
-                ledger::append(&self.ledger, &[self.trial(stored, gate, &m)])
-                    .map_err(|e| GateError::Run(e.to_string()))?;
-                let family: Vec<f64> = ledger::load(&self.ledger)
-                    .map_err(|e| GateError::Run(e.to_string()))?
-                    .iter()
-                    .filter(|t| {
-                        t.family == Self::family(&stored.name)
-                            && t.params.ends_with("gate=simulation")
-                    })
-                    .map(|t| t.sharpe)
-                    .collect();
+                let near = self.near(stored, program)?;
+                ledger::append(
+                    &self.ledger,
+                    &[self.trial(stored, &identity, gate, &m, near.clone())],
+                )
+                .map_err(|e| GateError::Run(e.to_string()))?;
+                let trials =
+                    ledger::load(&self.ledger).map_err(|e| GateError::Run(e.to_string()))?;
+                // The same rules resubmitted count once.
+                let family: Vec<f64> = ledger::one_per_identity(trials.iter().filter(|t| {
+                    t.family == Self::family(&stored.name) && t.params.ends_with("gate=simulation")
+                }))
+                .iter()
+                .map(|t| t.sharpe)
+                .collect();
                 let luck = norsty_backtest::stats::expected_max_sharpe(&family);
                 let ok = m.trades >= MIN_TRADES
                     && m.sharpe - luck > 0.0
@@ -383,10 +425,32 @@ impl Gates<'_> {
                 self.row(
                     gate,
                     passed(ok),
-                    json!({ "measure": m, "family_tries": family.len(), "luck_sharpe": luck, "deflated": m.sharpe - luck }),
+                    json!({ "measure": m, "family_tries": family.len(), "luck_sharpe": luck, "deflated": m.sharpe - luck, "near": near }),
                 )
             }
             Gate::HeldOut => {
+                // Rules already checked on the held-out period, however written, answer the
+                // same: no try is spent and no trial is added for them again.
+                let seen = ledger::load(&self.ledger)
+                    .map_err(|e| GateError::Run(e.to_string()))?
+                    .into_iter()
+                    .find(|t| {
+                        t.family == Self::family(&stored.name)
+                            && t.params.ends_with(&format!("gate={}", Gate::HeldOut.name()))
+                            && t.identity.as_deref() == Some(identity.as_str())
+                    });
+                if let Some(earlier) = seen {
+                    let m = measure(program, self.market, day(HELD_OUT_FROM), self.now_ms / 1000)
+                        .map_err(GateError::Run)?;
+                    let ok = m.trades >= MIN_HELD_OUT_TRADES
+                        && m.sharpe > 0.0
+                        && m.max_drawdown <= m.spy_max_drawdown;
+                    return Ok(self.row(
+                        gate,
+                        passed(ok),
+                        json!({ "measure": m, "repeat_of": earlier.params }),
+                    ));
+                }
                 let tries = self.store.held_out_tries(&stored.name)?;
                 if tries >= HELD_OUT_TRIES {
                     return Ok(self.row(gate, Outcome::Failed, json!({ "reason": "the family has no held-out checks left", "tries": tries })));
@@ -394,7 +458,8 @@ impl Gates<'_> {
                 let tries = self.store.spend_held_out(&stored.name)?;
                 let m = measure(program, self.market, day(HELD_OUT_FROM), self.now_ms / 1000)
                     .map_err(GateError::Run)?;
-                ledger::append(&self.ledger, &[self.trial(stored, gate, &m)])
+                let near = self.near(stored, program)?;
+                ledger::append(&self.ledger, &[self.trial(stored, &identity, gate, &m, near)])
                     .map_err(|e| GateError::Run(e.to_string()))?;
                 let ok = m.trades >= MIN_HELD_OUT_TRADES
                     && m.sharpe > 0.0
@@ -447,7 +512,7 @@ impl Gates<'_> {
             let Ok(whole) = self.market.daily(symbol) else { continue };
             let series = whole.window(i64::MIN, until);
             let report = norsty_backtest::run(
-                norsty_dsl::Running::new(program.clone()),
+                crate::relative::running(program, self.market, &series.times),
                 series.input(),
                 &Config::default(),
             )

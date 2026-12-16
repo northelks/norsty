@@ -1,0 +1,61 @@
+{
+ "facts": [
+  {
+   "id": 27,
+   "scope": "group:research",
+   "subject": "META",
+   "key": "lesson:27",
+   "value": {
+    "thesis": 27,
+    "verdict": "invalidated",
+    "moved_boxes": 3.2186077981513397,
+    "cause": "reversal",
+    "held_out": true
+   },
+   "text": "When a chart shows a reversal signal, such as a pole sell or a double/broadening sell, it is crucial to reassess the trend and confirm the pattern before making any trading decisions.",
+   "valid_from": 1795384400000,
+   "valid_to": null,
+   "known_from": 1795384400000,
+   "known_to": null,
+   "source": "2 auditor"
+  },
+  {
+   "id": 26,
+   "scope": "group:research",
+   "subject": "TSLA",
+   "key": "lesson:26",
+   "value": {
+    "thesis": 26,
+    "verdict": "invalidated",
+    "moved_boxes": 7.848568780524025,
+    "cause": "reversal",
+    "held_out": true
+   },
+   "text": "When a chart shows a reversal against a previously identified bearish trend, it's crucial to reassess the trend and adjust the thesis to reflect the new direction.",
+   "valid_from": 1795209200000,
+   "valid_to": null,
+   "known_from": 1795209200000,
+   "known_to": null,
+   "source": "2 auditor"
+  },
+  {
+   "id": 25,
+   "scope": "group:research",
+   "subject": "AAPL",
+   "key": "lesson:25",
+   "value": {
+    "thesis": 25,
+    "verdict": "invalidated",
+    "moved_boxes": 0.994172951639184,
+    "cause": "noise",
+    "held_out": true
+   },
+   "text": "A move under two boxes should be considered noise and not used as a signal for trend continuation or reversal.",
+   "valid_from": 1795150200000,
+   "valid_to": null,
+   "known_from": 1795150200000,
+   "known_to": null,
+   "source": "2 auditor"
+  }
+ ]
+}

@@ -1,0 +1,55 @@
+{
+ "theses": [
+  {
+   "id": 33,
+   "symbol": "META",
+   "direction": "up",
+   "claim": "The chart shows a bullish 45° support line, indicating a strong upward trend. Recent events include a Double buy and a Triple buy, which are positive signals. Additionally, the last column has a Pole sell, suggesting a potential reversal to the upside.",
+   "columns": 3,
+   "days": 20,
+   "author": "researcher:qwen3-8b-q4km",
+   "made_ms": 1795384800000,
+   "made_close": 637.08,
+   "status": "pending",
+   "audited_ms": null,
+   "moved_boxes": null,
+   "lesson": null,
+   "held_out": true,
+   "repeats": null
+  },
+  {
+   "id": 32,
+   "symbol": "TSLA",
+   "direction": "up",
+   "claim": "The chart shows a bullish trend with a 45° support line, and recent events like Double buys and PatternReversed indicate a strong upward momentum. The last column has a Double buy, reinforcing the likelihood of a continued upward move.",
+   "columns": 3,
+   "days": 20,
+   "author": "researcher:qwen3-8b-q4km",
+   "made_ms": 1795209400000,
+   "made_close": 307.89,
+   "status": "pending",
+   "audited_ms": null,
+   "moved_boxes": null,
+   "lesson": null,
+   "held_out": true,
+   "repeats": null
+  },
+  {
+   "id": 31,
+   "symbol": "AAPL",
+   "direction": "down",
+   "claim": "The chart shows a series of bearish signals, including multiple sell reversals and a recent pole sell. The trend line is bullish, but the recent double sell and broadening sell signals indicate a potential reversal. The presence of a pole sell with opposing false suggests a strong bearish move.",
+   "columns": 3,
+   "days": 20,
+   "author": "researcher:qwen3-8b-q4km",
+   "made_ms": 1795150400000,
+   "made_close": 222.48,
+   "status": "pending",
+   "audited_ms": null,
+   "moved_boxes": null,
+   "lesson": null,
+   "held_out": true,
+   "repeats": null
+  }
+ ]
+}

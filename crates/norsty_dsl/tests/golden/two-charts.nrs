@@ -1,0 +1,17 @@
+; A basic buy on a 2% chart while the finer 1% chart's main line is bullish too: the
+; trading chart enters, the informing one confirms (book ch. 6).
+(strategy "two-charts"
+  (version 1)
+  (chart (box-pct 2.0) (reversal 3) (method close))
+  (inform "fine" (box-pct 1.0) (reversal 3) (method close))
+  (entry long
+    (on-signal buy (pattern double triple multiple))
+    (when (and (above-trend-line) (trend-up "fine"))))
+  (exit
+    (on-signal sell (pattern double triple multiple)))
+  (exit
+    (on-column O)
+    (when (trend-down "fine")))
+  (stop
+    (initial (- (low (col O -1)) (boxes 1))))
+  (risk (max-risk-pct 0.5) (max-positions 3)))

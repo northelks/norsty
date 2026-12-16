@@ -311,7 +311,7 @@ pub fn calendar(days: Vec<(i64, f64)>) -> impl IntoElement {
         if days.is_empty() {
             return;
         }
-        let d0 = days[0].0 - nt_data::cal::weekday(days[0].0) as i64;
+        let d0 = days[0].0 - i64::from(nt_data::cal::weekday(days[0].0));
         let weeks = ((days.last().map_or(d0, |d| d.0) - d0) / 7 + 1) as f32;
         let cell = ((wd - 30.0) / weeks).min((h - 14.0) / 5.0).max(2.0);
         let m = days.iter().map(|d| d.1.abs()).fold(0.0, f64::max).max(1e-9);

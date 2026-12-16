@@ -1,4 +1,4 @@
-//! `norsty sim perturb | walk`: Lab's experiments on a registered strategy over
+//! `norsty sim perturb | walk`: experiments on a registered strategy over
 //! seeded synthetic markets (plan L4). Nothing is traded; the same seed gives the same result.
 
 use std::collections::BTreeMap;

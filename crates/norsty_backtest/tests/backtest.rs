@@ -146,6 +146,8 @@ fn the_ledger_only_grows() {
         trades: 1,
         world: "history".into(),
         lineage: None,
+        identity: None,
+        near: None,
     };
     ledger::append(&path, &[trial("box=1")]).unwrap();
     ledger::append(&path, &[trial("box=2")]).unwrap();
@@ -169,6 +171,8 @@ fn a_line_of_versions_is_one_family() {
         trades: 0,
         world: "history".into(),
         lineage: lineage.map(str::to_owned),
+        identity: None,
+        near: None,
     };
     let trials = [t("v1", None), t("v2", Some("v1")), t("v3", Some("v2")), t("other", None)];
     assert_eq!(family(&trials, "v3").len(), 3);

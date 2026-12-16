@@ -81,7 +81,11 @@ impl Market {
                     m.add_hits.clear();
                     cx.notify();
                 }
-                _ => {}
+                nt_kit::input::InputEvent::Up
+                | nt_kit::input::InputEvent::Down
+                | nt_kit::input::InputEvent::Tab
+                | nt_kit::input::InputEvent::Focus
+                | nt_kit::input::InputEvent::Blur => {}
             });
         self.add_input = Some((i.clone(), sub));
         i
@@ -103,16 +107,17 @@ impl Market {
                     Ok(r) => {
                         let hits: Vec<(String, String)> = r
                             .ok()
-                            .and_then(|v| v["items"].as_array().cloned())
-                            .into_iter()
-                            .flatten()
-                            .filter_map(|a| {
-                                Some((
-                                    a["s"].as_str()?.to_string(),
-                                    a["name"].as_str().unwrap_or("").to_string(),
-                                ))
+                            .and_then(|v| {
+                                serde_json::from_value::<nt_data::proto::data::Assets>(v).ok()
                             })
-                            .collect();
+                            .map(|assets| {
+                                assets
+                                    .items
+                                    .into_iter()
+                                    .map(|a| (a.symbol, a.name.unwrap_or_default()))
+                                    .collect()
+                            })
+                            .unwrap_or_default();
                         let stale = m.update(cx, |m, cx| {
                             if m.add_q == q {
                                 m.add_hits = hits;

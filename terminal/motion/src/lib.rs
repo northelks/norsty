@@ -111,7 +111,7 @@ pub fn lerp(a: f32, b: f32, t: f32) -> f32 {
 }
 
 pub fn lerp64(a: f64, b: f64, t: f32) -> f64 {
-    a + (b - a) * t as f64
+    a + (b - a) * f64::from(t)
 }
 
 /// A value that moves to its target over a duration. Views keep one per animated figure

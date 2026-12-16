@@ -20,26 +20,19 @@ fn set(p: &mut Page, cx: &mut Context<Page>, f: impl FnOnce(&mut Prefs)) {
     });
 }
 
-/// Stores one key in the Keychain through `norsty keys set` (the value goes on stdin, never
-/// on a command line).
+/// Stores one key in the Keychain through `keys.set` (the value goes in a message on the
+/// server's stdin, never on a command line).
 fn store_key(name: &str, value: &str) -> Result<(), String> {
-    use std::io::Write as _;
-    let mut child = crate::hub::norsty(crate::hub::Store::Market)
-        .args(["keys", "set", name])
-        .stdin(std::process::Stdio::piped())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::piped())
-        .spawn()
-        .map_err(|e| e.to_string())?;
-    if let Some(mut i) = child.stdin.take() {
-        writeln!(i, "{value}").map_err(|e| e.to_string())?;
-    }
-    let out = child.wait_with_output().map_err(|e| e.to_string())?;
-    if out.status.success() {
-        Ok(())
-    } else {
-        Err(String::from_utf8_lossy(&out.stderr).lines().last().unwrap_or("failed").to_string())
-    }
+    crate::feed::call(
+        crate::hub::Store::Market,
+        "keys.set",
+        serde_json::json!({ "name": name, "value": value }),
+    )
+    .recv_timeout(std::time::Duration::from_secs(30))
+    .map_err(|e| e.to_string())??;
+    // The servers read the keys when they start.
+    crate::feed::restart_servers();
+    Ok(())
 }
 
 /// Settings → Alpaca: the paper account's key pair (Alpaca → Paper → API keys).
@@ -52,21 +45,24 @@ fn alpaca(p: &mut Page, cx: &mut Context<Page>) -> AnyElement {
     }
     let (id, secret) =
         (p.text("apca-id").trim().to_string(), p.text("apca-secret").trim().to_string());
-    let a = p.h(cx).alpaca.clone().unwrap_or(serde_json::Value::Null);
-    let status = if a["ok"] == true {
-        format!(
-            "logged in · paper account {} · {}",
-            a["account"].as_str().unwrap_or(""),
-            a["status"].as_str().unwrap_or("")
-        )
-    } else if a["keys"] == true {
-        format!("keys set, but Alpaca says: {}", a["error"].as_str().unwrap_or("no answer"))
-    } else if a.is_null() {
-        "checking…".into()
-    } else {
-        "not logged in".into()
+    let a = p.h(cx).alpaca.clone();
+    let status = match &a {
+        None => "checking…".into(),
+        Some(Err(error)) => format!("cannot ask Alpaca: {error}"),
+        Some(Ok(s)) if s.ok => {
+            let account = s.account.as_ref();
+            format!(
+                "logged in · paper account {} · {}",
+                account.and_then(|x| x.account.as_deref()).unwrap_or(""),
+                account.and_then(|x| x.status.as_deref()).unwrap_or("")
+            )
+        }
+        Some(Ok(s)) if s.keys => {
+            format!("keys set, but Alpaca says: {}", s.error.as_deref().unwrap_or("no answer"))
+        }
+        Some(Ok(_)) => "not logged in".into(),
     };
-    let ok = a["ok"] == true;
+    let ok = matches!(&a, Some(Ok(s)) if s.ok);
     div()
         .flex()
         .flex_col()

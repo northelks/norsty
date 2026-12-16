@@ -48,6 +48,30 @@ that box.
   reaches further; a column may break a narrow congestion first and a wider one later. A
   one-step-back column also offers its lone mark of the other kind.
 - `Rules` holds the tunable thresholds with the book's defaults.
+- `control(chart, events, event)`: the fight over a basic signal's level before it broke,
+  read from the columns and signals before it: how often a column of the breakout's kind
+  stopped one box short (the level held: two for a triple top), how many turned back further
+  short (the other side in control), whether the other side gave a basic signal inside the
+  pattern before control was won back, and how many columns it took (from the last column
+  of the kind that had reached the level, at most twenty back).
+- `congestion_before(chart, event)`: the congestion a signal broke out of (the fight's
+  columns after the move into it), its marks per row, the busiest row, and where the marks
+  sit: their mean level in the lower third of the range reads as accumulation, in the upper
+  third as distribution (our thresholds; the chapter only says "towards the bottom" and
+  "towards the top"). A signal's marks are taken from its side, since on a 1-box chart the
+  breakout may be the lone mark of a one-step-back column.
+- `fulcrums(chart, events)`: the chapter lists a fulcrum's parts and leaves them to
+  judgement; our rules: a congestion of at least six columns, entered by a move at least
+  twice its mean column, its low (high for a top) tested again by two or more columns,
+  activity not leaning against the breakout, and the catapult above the congestion's high.
+  A later breakout of the same base is its follow-through. `confirmed` is the next signal
+  its way before any against it; `failed` a signal the other way beyond the congestion's
+  far end. A property test holds that a prefix of the chart shows the same fulcrums.
+- `trap_trades(events)`: a trap as a trade: the signal it caught, the opposite signal that
+  closed it, and the boxes lost between their trigger levels (the pattern's depth).
+- `pole_trades(chart, events)`: a pole's early action: taken at the half of the pole, with
+  a stop one reversal back; completed when the column back gives the signal itself,
+  cancelled when it gives way to the next column first.
 
 ## Tests
 

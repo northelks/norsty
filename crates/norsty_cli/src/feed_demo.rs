@@ -1,4 +1,4 @@
-//! `norsty feed` on a demo store (stage D1): the session of `demo::TODAY` played at real
+//! The feed on a demo store (stage D1): the session of `demo::TODAY` played at real
 //! speed in the live feed's protocol, so the Terminal moves with no account and no network.
 //! The play starts at 11:00 New York (the charts have the morning) and runs on the wall
 //! clock; at the end of the after-hours it starts again with a `session` event, on which
@@ -10,7 +10,7 @@
 
 use std::collections::{BTreeSet, HashMap};
 use std::path::Path;
-use std::sync::mpsc::{Receiver, channel};
+use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::{Duration, Instant};
 
 use anyhow::Context as _;
@@ -376,27 +376,9 @@ impl Trading {
     }
 }
 
-fn commands() -> Receiver<Value> {
-    let (tx, rx) = channel();
-    std::thread::spawn(move || {
-        use std::io::BufRead;
-        for line in std::io::stdin().lock().lines() {
-            let Ok(line) = line else { break };
-            if let Ok(v) = serde_json::from_str::<Value>(&line)
-                && tx.send(v).is_err()
-            {
-                break;
-            }
-        }
-        // The Terminal quit.
-        std::process::exit(0);
-    });
-    rx
-}
-
-pub fn run(data: &Path) -> anyhow::Result<()> {
+/// Plays the demo session until the sender of `rx` is gone.
+pub fn run(data: &Path, rx: &Receiver<Value>) -> anyhow::Result<()> {
     let day = Day::load(data)?;
-    let rx = commands();
     let midnight = norsty_core::time::ny_at(norsty_core::time::ny_date(day.from), 0, 0);
     // No program through every gate, or no store yet: the market plays without trading.
     let start_trading = || match Trading::start(data, &day, midnight) {
@@ -450,7 +432,12 @@ pub fn run(data: &Path) -> anyhow::Result<()> {
                 }
             }
         }
-        while let Ok(cmd) = rx.try_recv() {
+        loop {
+            let cmd = match rx.try_recv() {
+                Ok(cmd) => cmd,
+                Err(TryRecvError::Empty) => break,
+                Err(TryRecvError::Disconnected) => return Ok(()),
+            };
             let list = |k: &str| -> Vec<String> {
                 cmd[k]
                     .as_array()

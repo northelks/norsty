@@ -1,0 +1,854 @@
+---
+source: crates/norsty_pnf/tests/readings.rs
+expression: "reading_of(&walk(800, 21), 1.0, 3, ScaleKind::Pct)"
+---
+{
+  "bar": 797,
+  "trend": {
+    "trend": "Bull",
+    "column": 2,
+    "level": 461,
+    "drawn": 16,
+    "broken": null,
+    "touches": 1
+  },
+  "internals": [
+    {
+      "trend": "Bull",
+      "column": 10,
+      "level": 469,
+      "drawn": 262,
+      "broken": null,
+      "touches": 0
+    },
+    {
+      "trend": "Bull",
+      "column": 16,
+      "level": 478,
+      "drawn": 462,
+      "broken": null,
+      "touches": 0
+    },
+    {
+      "trend": "Bull",
+      "column": 18,
+      "level": 493,
+      "drawn": 539,
+      "broken": null,
+      "touches": 0
+    },
+    {
+      "trend": "Bull",
+      "column": 22,
+      "level": 503,
+      "drawn": 632,
+      "broken": null,
+      "touches": 0
+    },
+    {
+      "trend": "Bull",
+      "column": 30,
+      "level": 514,
+      "drawn": 784,
+      "broken": null,
+      "touches": 0
+    }
+  ],
+  "last_signal": {
+    "pattern": "Double",
+    "side": "Sell",
+    "column": 30,
+    "level": 515,
+    "bar": 779,
+    "context": "Continuation",
+    "triangle": null,
+    "resistance_left": 6
+  },
+  "stance": "CloseLong",
+  "events": [
+    {
+      "pattern": "Double",
+      "side": "Buy",
+      "column": 3,
+      "level": 466,
+      "bar": 16,
+      "context": "First",
+      "triangle": null,
+      "resistance_left": null
+    },
+    {
+      "pattern": "Double",
+      "side": "Buy",
+      "column": 5,
+      "level": 477,
+      "bar": 62,
+      "context": "Continuation",
+      "triangle": null,
+      "resistance_left": null
+    },
+    {
+      "pattern": {
+        "Pole": {
+          "boxes": 3,
+          "opposing": false
+        }
+      },
+      "side": "Sell",
+      "column": 6,
+      "level": 476,
+      "bar": 78,
+      "context": null,
+      "triangle": null,
+      "resistance_left": null
+    },
+    {
+      "pattern": "Double",
+      "side": "Sell",
+      "column": 6,
+      "level": 472,
+      "bar": 84,
+      "context": "Reversal",
+      "triangle": "Upside",
+      "resistance_left": 4
+    },
+    {
+      "pattern": {
+        "PatternReversed": {
+          "columns": 6
+        }
+      },
+      "side": "Sell",
+      "column": 6,
+      "level": 472,
+      "bar": 84,
+      "context": null,
+      "triangle": null,
+      "resistance_left": null
+    },
+    {
+      "pattern": "Trap",
+      "side": "Sell",
+      "column": 6,
+      "level": 472,
+      "bar": 84,
+      "context": null,
+      "triangle": null,
+      "resistance_left": null
+    },
+    {
+      "pattern": "Double",
+      "side": "Buy",
+      "column": 9,
+      "level": 473,
+      "bar": 162,
+      "context": "Reversal",
+      "triangle": "Downside",
+      "resistance_left": 4
+    },
+    {
+      "pattern": "Broadening",
+      "side": "Buy",
+      "column": 9,
+      "level": 473,
+      "bar": 162,
+      "context": null,
+      "triangle": null,
+      "resistance_left": null
+    },
+    {
+      "pattern": {
+        "Pole": {
+          "boxes": 8,
+          "opposing": false
+        }
+      },
+      "side": "Sell",
+      "column": 10,
+      "level": 474,
+      "bar": 215,
+      "context": null,
+      "triangle": null,
+      "resistance_left": null
+    },
+    {
+      "pattern": "Double",
+      "side": "Buy",
+      "column": 11,
+      "level": 481,
+      "bar": 282,
+      "context": "Continuation",
+      "triangle": "Upside",
+      "resistance_left": null
+    },
+    {
+      "pattern": "Double",
+      "side": "Buy",
+      "column": 13,
+      "level": 487,
+      "bar": 351,
+      "context": "Continuation",
+      "triangle": "Upside",
+      "resistance_left": null
+    },
+    {
+      "pattern": "Double",
+      "side": "Sell",
+      "column": 16,
+      "level": 488,
+      "bar": 433,
+      "context": "Reversal",
+      "triangle": "Upside",
+      "resistance_left": 4
+    },
+    {
+      "pattern": "Trap",
+      "side": "Sell",
+      "column": 16,
+      "level": 488,
+      "bar": 433,
+      "context": null,
+      "triangle": null,
+      "resistance_left": null
+    },
+    {
+      "pattern": {
+        "Pole": {
+          "boxes": 10,
+          "opposing": false
+        }
+      },
+      "side": "Buy",
+      "column": 17,
+      "level": 486,
+      "bar": 473,
+      "context": null,
+      "triangle": null,
+      "resistance_left": null
+    },
+    {
+      "pattern": "Double",
+      "side": "Buy",
+      "column": 17,
+      "level": 493,
+      "bar": 490,
+      "context": "Reversal",
+      "triangle": "Downside",
+      "resistance_left": 4
+    },
+    {
+      "pattern": "Broadening",
+      "side": "Buy",
+      "column": 17,
+      "level": 493,
+      "bar": 490,
+      "context": null,
+      "triangle": null,
+      "resistance_left": null
+    },
+    {
+      "pattern": "Double",
+      "side": "Buy",
+      "column": 19,
+      "level": 500,
+      "bar": 550,
+      "context": "Continuation",
+      "triangle": null,
+      "resistance_left": null
+    },
+    {
+      "pattern": "Double",
+      "side": "Buy",
+      "column": 21,
+      "level": 509,
+      "bar": 600,
+      "context": "Continuation",
+      "triangle": "Upside",
+      "resistance_left": null
+    },
+    {
+      "pattern": {
+        "Pole": {
+          "boxes": 3,
+          "opposing": false
+        }
+      },
+      "side": "Sell",
+      "column": 22,
+      "level": 507,
+      "bar": 624,
+      "context": null,
+      "triangle": null,
+      "resistance_left": null
+    },
+    {
+      "pattern": "Double",
+      "side": "Buy",
+      "column": 23,
+      "level": 512,
+      "bar": 641,
+      "context": "Continuation",
+      "triangle": null,
+      "resistance_left": null
+    },
+    {
+      "pattern": "Double",
+      "side": "Buy",
+      "column": 25,
+      "level": 516,
+      "bar": 683,
+      "context": "Continuation",
+      "triangle": null,
+      "resistance_left": null
+    },
+    {
+      "pattern": "Double",
+      "side": "Sell",
+      "column": 28,
+      "level": 516,
+      "bar": 746,
+      "context": "Reversal",
+      "triangle": "Upside",
+      "resistance_left": 4
+    },
+    {
+      "pattern": "Trap",
+      "side": "Sell",
+      "column": 28,
+      "level": 516,
+      "bar": 746,
+      "context": null,
+      "triangle": null,
+      "resistance_left": null
+    },
+    {
+      "pattern": "Double",
+      "side": "Sell",
+      "column": 30,
+      "level": 515,
+      "bar": 779,
+      "context": "Continuation",
+      "triangle": null,
+      "resistance_left": 6
+    }
+  ],
+  "open_counts": [
+    {
+      "measure": {
+        "Vertical": {
+          "basis": "FirstMove"
+        }
+      },
+      "side": "Buy",
+      "column": 17,
+      "boxes": 20,
+      "anchor": 479,
+      "target": 539,
+      "entry": 500,
+      "stops": [
+        495,
+        478
+      ],
+      "established": 523,
+      "activated": 550,
+      "achieved": null,
+      "negated": null
+    },
+    {
+      "measure": {
+        "Vertical": {
+          "basis": "FirstMove"
+        }
+      },
+      "side": "Sell",
+      "column": 26,
+      "boxes": 3,
+      "anchor": 520,
+      "target": 511,
+      "entry": 516,
+      "stops": [
+        521,
+        521
+      ],
+      "established": 719,
+      "activated": 746,
+      "achieved": null,
+      "negated": null
+    },
+    {
+      "measure": {
+        "Horizontal": {
+          "entry": 25
+        }
+      },
+      "side": "Sell",
+      "column": 28,
+      "boxes": 4,
+      "anchor": 520,
+      "target": 508,
+      "entry": 516,
+      "stops": [
+        521,
+        521
+      ],
+      "established": 746,
+      "activated": 746,
+      "achieved": null,
+      "negated": null
+    },
+    {
+      "measure": {
+        "Vertical": {
+          "basis": "SecondMove"
+        }
+      },
+      "side": "Sell",
+      "column": 28,
+      "boxes": 4,
+      "anchor": 520,
+      "target": 508,
+      "entry": 515,
+      "stops": [
+        520,
+        521
+      ],
+      "established": 756,
+      "activated": 779,
+      "achieved": null,
+      "negated": null
+    },
+    {
+      "measure": {
+        "Horizontal": {
+          "entry": 25
+        }
+      },
+      "side": "Sell",
+      "column": 30,
+      "boxes": 6,
+      "anchor": 520,
+      "target": 502,
+      "entry": 515,
+      "stops": [
+        521,
+        521
+      ],
+      "established": 779,
+      "activated": 779,
+      "achieved": null,
+      "negated": null
+    }
+  ],
+  "achieved": [
+    {
+      "measure": {
+        "Vertical": {
+          "basis": "FirstMove"
+        }
+      },
+      "side": "Buy",
+      "column": 1,
+      "boxes": 4,
+      "anchor": 461,
+      "target": 473,
+      "entry": 466,
+      "stops": [
+        461,
+        460
+      ],
+      "established": 13,
+      "activated": 16,
+      "achieved": 30,
+      "negated": null
+    },
+    {
+      "measure": {
+        "Vertical": {
+          "basis": "SecondMove"
+        }
+      },
+      "side": "Buy",
+      "column": 3,
+      "boxes": 14,
+      "anchor": 462,
+      "target": 504,
+      "entry": 477,
+      "stops": [
+        472,
+        461
+      ],
+      "established": 49,
+      "activated": 62,
+      "achieved": 571,
+      "negated": null
+    },
+    {
+      "measure": {
+        "Vertical": {
+          "basis": "FirstMove"
+        }
+      },
+      "side": "Buy",
+      "column": 7,
+      "boxes": 4,
+      "anchor": 468,
+      "target": 480,
+      "entry": 473,
+      "stops": [
+        468,
+        467
+      ],
+      "established": 152,
+      "activated": 162,
+      "achieved": 185,
+      "negated": null
+    },
+    {
+      "measure": {
+        "Horizontal": {
+          "entry": 6
+        }
+      },
+      "side": "Buy",
+      "column": 9,
+      "boxes": 4,
+      "anchor": 468,
+      "target": 480,
+      "entry": 473,
+      "stops": [
+        468,
+        467
+      ],
+      "established": 162,
+      "activated": 162,
+      "achieved": 185,
+      "negated": null
+    },
+    {
+      "measure": {
+        "Vertical": {
+          "basis": "SecondMove"
+        }
+      },
+      "side": "Buy",
+      "column": 9,
+      "boxes": 11,
+      "anchor": 469,
+      "target": 502,
+      "entry": 481,
+      "stops": [
+        476,
+        468
+      ],
+      "established": 204,
+      "activated": 282,
+      "achieved": 569,
+      "negated": null
+    },
+    {
+      "measure": {
+        "Horizontal": {
+          "entry": 13
+        }
+      },
+      "side": "Sell",
+      "column": 16,
+      "boxes": 4,
+      "anchor": 496,
+      "target": 484,
+      "entry": 488,
+      "stops": [
+        493,
+        497
+      ],
+      "established": 433,
+      "activated": 433,
+      "achieved": 442,
+      "negated": null
+    },
+    {
+      "measure": {
+        "Horizontal": {
+          "entry": 14
+        }
+      },
+      "side": "Buy",
+      "column": 17,
+      "boxes": 4,
+      "anchor": 479,
+      "target": 491,
+      "entry": 493,
+      "stops": [
+        478,
+        478
+      ],
+      "established": 490,
+      "activated": 490,
+      "achieved": 490,
+      "negated": null
+    }
+  ],
+  "negated": [
+    {
+      "measure": {
+        "Vertical": {
+          "basis": "FirstMove"
+        }
+      },
+      "side": "Sell",
+      "column": 4,
+      "boxes": 3,
+      "anchor": 476,
+      "target": 467,
+      "entry": 472,
+      "stops": [
+        477,
+        477
+      ],
+      "established": 60,
+      "activated": null,
+      "achieved": null,
+      "negated": 62
+    },
+    {
+      "measure": {
+        "Horizontal": {
+          "entry": 3
+        }
+      },
+      "side": "Sell",
+      "column": 6,
+      "boxes": 4,
+      "anchor": 479,
+      "target": 467,
+      "entry": 472,
+      "stops": [
+        480,
+        480
+      ],
+      "established": 84,
+      "activated": 84,
+      "achieved": null,
+      "negated": 185
+    },
+    {
+      "measure": {
+        "Vertical": {
+          "basis": "FirstMove"
+        }
+      },
+      "side": "Sell",
+      "column": 6,
+      "boxes": 11,
+      "anchor": 479,
+      "target": 446,
+      "entry": 467,
+      "stops": [
+        472,
+        480
+      ],
+      "established": 141,
+      "activated": null,
+      "achieved": null,
+      "negated": 185
+    },
+    {
+      "measure": {
+        "Vertical": {
+          "basis": "FirstMove"
+        }
+      },
+      "side": "Sell",
+      "column": 10,
+      "boxes": 10,
+      "anchor": 480,
+      "target": 450,
+      "entry": 469,
+      "stops": [
+        474,
+        481
+      ],
+      "established": 262,
+      "activated": null,
+      "achieved": null,
+      "negated": 282
+    },
+    {
+      "measure": {
+        "Vertical": {
+          "basis": "FirstMove"
+        }
+      },
+      "side": "Sell",
+      "column": 12,
+      "boxes": 5,
+      "anchor": 486,
+      "target": 471,
+      "entry": 480,
+      "stops": [
+        485,
+        487
+      ],
+      "established": 349,
+      "activated": null,
+      "achieved": null,
+      "negated": 351
+    },
+    {
+      "measure": {
+        "Vertical": {
+          "basis": "FirstMove"
+        }
+      },
+      "side": "Sell",
+      "column": 14,
+      "boxes": 7,
+      "anchor": 496,
+      "target": 475,
+      "entry": 488,
+      "stops": [
+        493,
+        497
+      ],
+      "established": 425,
+      "activated": 433,
+      "achieved": null,
+      "negated": 499
+    },
+    {
+      "measure": {
+        "Horizontal": {
+          "entry": 11
+        }
+      },
+      "side": "Sell",
+      "column": 16,
+      "boxes": 6,
+      "anchor": 496,
+      "target": 478,
+      "entry": 480,
+      "stops": [
+        493,
+        497
+      ],
+      "established": 453,
+      "activated": 453,
+      "achieved": null,
+      "negated": 499
+    },
+    {
+      "measure": {
+        "Vertical": {
+          "basis": "FirstMove"
+        }
+      },
+      "side": "Sell",
+      "column": 18,
+      "boxes": 5,
+      "anchor": 499,
+      "target": 484,
+      "entry": 493,
+      "stops": [
+        498,
+        500
+      ],
+      "established": 539,
+      "activated": null,
+      "achieved": null,
+      "negated": 550
+    },
+    {
+      "measure": {
+        "Vertical": {
+          "basis": "FirstMove"
+        }
+      },
+      "side": "Sell",
+      "column": 20,
+      "boxes": 4,
+      "anchor": 508,
+      "target": 496,
+      "entry": 503,
+      "stops": [
+        508,
+        509
+      ],
+      "established": 590,
+      "activated": null,
+      "achieved": null,
+      "negated": 600
+    },
+    {
+      "measure": {
+        "Vertical": {
+          "basis": "FirstMove"
+        }
+      },
+      "side": "Sell",
+      "column": 22,
+      "boxes": 7,
+      "anchor": 511,
+      "target": 490,
+      "entry": 503,
+      "stops": [
+        508,
+        512
+      ],
+      "established": 632,
+      "activated": null,
+      "achieved": null,
+      "negated": 641
+    },
+    {
+      "measure": {
+        "Vertical": {
+          "basis": "FirstMove"
+        }
+      },
+      "side": "Sell",
+      "column": 24,
+      "boxes": 3,
+      "anchor": 515,
+      "target": 506,
+      "entry": 511,
+      "stops": [
+        517,
+        516
+      ],
+      "established": 683,
+      "activated": null,
+      "achieved": null,
+      "negated": 683
+    },
+    {
+      "measure": {
+        "Vertical": {
+          "basis": "FirstMove"
+        }
+      },
+      "side": "Buy",
+      "column": 29,
+      "boxes": 4,
+      "anchor": 516,
+      "target": 528,
+      "entry": 521,
+      "stops": [
+        516,
+        515
+      ],
+      "established": 775,
+      "activated": null,
+      "achieved": null,
+      "negated": 779
+    }
+  ],
+  "column": {
+    "index": 31,
+    "kind": "X",
+    "edge": 519,
+    "beyond_previous": false
+  },
+  "scale": {
+    "kind": "pct",
+    "box_size": 1.0
+  }
+}

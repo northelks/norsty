@@ -187,3 +187,92 @@ impl BarClock {
         self.syms.iter().filter_map(|(k, s)| s.gap.map(|(a, b)| (k.clone(), a, b))).collect()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const T0: i64 = 1_700_000_040; // a minute's start, epoch s
+
+    fn bar(t: i64) -> MinuteBar {
+        MinuteBar { t, o: 1.0, h: 1.0, l: 1.0, c: 1.0, v: 1.0 }
+    }
+
+    fn clock() -> BarClock {
+        BarClock::new(3_000, |_| true)
+    }
+
+    fn minutes(ticks: &[Tick]) -> Vec<i64> {
+        ticks
+            .iter()
+            .filter_map(|t| match t {
+                Tick::Bar { bar, .. } => Some(bar.t),
+                Tick::Empty { t, .. } => Some(*t),
+                Tick::Late { .. } | Tick::Gap { .. } => None,
+            })
+            .collect()
+    }
+
+    /// A minute closes only after its end and the grace; a bar that came is evaluated then,
+    /// a minute with none is an empty bar, and no minute closes twice.
+    #[test]
+    fn minutes_close_after_the_grace_once_and_in_order() {
+        let mut c = clock();
+        c.follow("AAPL", T0 * 1000);
+        assert!(c.on_bar("AAPL", bar(T0)).is_none());
+        let end = (T0 + 60) * 1000;
+        assert!(c.tick(end + 2_999).is_empty(), "closed before the grace");
+        let first = c.tick(end + 3_000);
+        assert!(matches!(&first[..], [Tick::Bar { backfilled: false, .. }]), "{first:?}");
+        // Three minutes later: the two minutes without bars are empty, in order.
+        let later = c.tick(end + 120_000 + 3_000);
+        assert_eq!(minutes(&later), [T0 + 60, T0 + 120]);
+        assert!(later.iter().all(|t| matches!(t, Tick::Empty { .. })));
+        assert!(c.tick(end + 120_000 + 3_000).is_empty(), "a minute closed twice");
+    }
+
+    /// Outside the session a minute without a bar gives nothing.
+    #[test]
+    fn no_empty_bar_outside_the_session() {
+        let mut c = BarClock::new(3_000, move |t| t < T0 + 60);
+        c.follow("AAPL", T0 * 1000);
+        let ticks = c.tick((T0 + 180) * 1000 + 3_000);
+        assert_eq!(minutes(&ticks), [T0], "{ticks:?}");
+    }
+
+    /// A bar for a minute already closed is late: recorded, never evaluated.
+    #[test]
+    fn a_bar_after_its_minute_closed_is_late() {
+        let mut c = clock();
+        c.follow("AAPL", T0 * 1000);
+        c.tick((T0 + 60) * 1000 + 3_000);
+        assert!(matches!(c.on_bar("AAPL", bar(T0)), Some(Tick::Late { .. })));
+        assert!(c.on_bar("MSFT", bar(T0)).is_none(), "an unfollowed symbol");
+    }
+
+    /// While down nothing closes; on the reconnect the missed minutes are a gap, nothing of
+    /// the symbol counts until the backfill, which closes them in order as backfilled.
+    #[test]
+    fn a_gap_waits_for_its_backfill() {
+        let mut c = clock();
+        c.follow("AAPL", T0 * 1000);
+        c.disconnected((T0 + 10) * 1000);
+        assert!(c.tick((T0 + 300) * 1000).is_empty());
+        let gaps = c.reconnected((T0 + 300) * 1000 + 3_000);
+        assert!(
+            matches!(&gaps[..], [Tick::Gap { from, to, .. }] if *from == T0 && *to == T0 + 300),
+            "{gaps:?}"
+        );
+        assert!(c.tick((T0 + 400) * 1000).is_empty(), "counted before the backfill");
+        assert_eq!(c.gaps().len(), 1);
+        let filled = c.backfill("AAPL", vec![bar(T0 + 120), bar(T0)]);
+        assert_eq!(minutes(&filled), [T0, T0 + 60, T0 + 120, T0 + 180, T0 + 240]);
+        assert!(filled.iter().all(|t| matches!(
+            t,
+            Tick::Bar { backfilled: true, .. } | Tick::Empty { backfilled: true, .. }
+        )));
+        assert!(c.gaps().is_empty());
+        // Live again from the gap's end.
+        assert_eq!(minutes(&c.tick((T0 + 360) * 1000 + 3_000)), [T0 + 300]);
+    }
+}

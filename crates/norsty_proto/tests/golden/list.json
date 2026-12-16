@@ -1,0 +1,37 @@
+{
+ "sets": [
+  {
+   "kind": "bars",
+   "symbol": "AAPL",
+   "tf": "1m",
+   "years": [
+    "2026"
+   ],
+   "bytes": 491247,
+   "rows": 0
+  },
+  {
+   "kind": "bars",
+   "symbol": "ABBV",
+   "tf": "1m",
+   "years": [
+    "2026"
+   ],
+   "bytes": 497339,
+   "rows": 0
+  },
+  {
+   "kind": "bars",
+   "symbol": "ABT",
+   "tf": "1m",
+   "years": [
+    "2026"
+   ],
+   "bytes": 472360,
+   "rows": 0
+  }
+ ],
+ "bytes": 33123481,
+ "root": "data/demo",
+ "symbol": null
+}

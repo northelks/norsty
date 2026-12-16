@@ -8,7 +8,7 @@
 set -eu
 cd "$(dirname "$0")/.."
 app=$(tools/bundle.sh | tail -1)
-ver=$(awk -F'"' '/^\[workspace.package\]/{w=1} w&&/^version/{print $2; exit}' Cargo.toml)
+ver=$(awk -F'"' '/^\[workspace.package\]/{w=1} w&&/^version/{print $2; exit}' ../Cargo.toml)
 mkdir -p dist
 if [ -n "${DEV_ID:-}" ]; then
   codesign --force --options runtime --sign "$DEV_ID" "$app/Contents/Resources/bin/norsty"

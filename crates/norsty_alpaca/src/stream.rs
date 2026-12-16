@@ -1,6 +1,6 @@
 //! Alpaca's market data stream: one WebSocket per feed, the auth message, subscribe and
 //! unsubscribe on the same connection, trades, quotes and finished minute bars as
-//! [`StreamEvent`]s, and a reconnect two seconds after a drop. The host (`norsty feed`) keeps
+//! [`StreamEvent`]s, and a reconnect two seconds after a drop. The host (the feed inside `norsty serve`) keeps
 //! the fan-out.
 
 use std::collections::BTreeSet;

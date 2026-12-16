@@ -2,11 +2,13 @@
 //! desk's floating windows (company, position, order, the agents on a symbol, a program's
 //! reader, watchlists, settings, help). This module maps a key to its view.
 
-mod agents;
+pub(crate) mod agents;
+mod breadth;
 mod company;
 mod data;
 pub(crate) mod detail;
 mod diagnostics;
+mod flame;
 pub(crate) mod help;
 mod lab;
 pub mod page;
@@ -18,7 +20,9 @@ mod search;
 mod session;
 mod settings;
 mod shadow;
+mod shapes;
 mod sim;
+mod time_machine;
 mod trade;
 mod windows;
 
@@ -35,6 +39,8 @@ pub enum Arg {
     Symbol(String),
     /// The tab a window opens on (Settings → Data).
     Tab(usize),
+    /// A tab and the view inside it (Agents → Programs → Ledger).
+    View(usize, usize),
 }
 
 pub struct Place {

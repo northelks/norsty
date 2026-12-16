@@ -65,6 +65,7 @@ pub fn golden() -> Vec<Case<DescribeColumn>> {
             tokens: "X4. O3. X4= O3= X4= O3= X14>".split(' ').map(str::to_owned).collect(),
             events: vec![(0, "Multiple { tops: 3 }".into(), "buy".into())],
             trend: "bull".into(),
+            analogues: Vec::new(),
         },
         expect: |d| match d.strength {
             Strength::Strong => Ok(()),

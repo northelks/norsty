@@ -58,3 +58,53 @@ async fn a_report_of_another_function_does_not_pin() {
     assert!(report.ok(), "{report:?}");
     assert!(Pinned::pin(ClassifyPattern, &report).is_err());
 }
+
+#[tokio::test]
+async fn the_flip_eval_finds_a_reader_that_always_says_up() {
+    let n = read_chart::flip_charts().len();
+    assert!(n >= 8, "{n} charts");
+    let up = r#"{"direction": "up", "confidence": 0.7, "reason": "rising tops"}"#;
+    let down = r#"{"direction": "down", "confidence": 0.7, "reason": "falling bottoms"}"#;
+    let biased = runner(ModelClass::Smart, &vec![up; 2 * n]);
+    let report = norsty_agents::functions::flip(&biased).await;
+    assert_eq!((report.pairs, report.mirrored, report.both_up), (n, 0, n), "{report:?}");
+
+    let fair: Vec<&str> = (0..n).flat_map(|_| [up, down]).collect();
+    let report = norsty_agents::functions::flip(&runner(ModelClass::Smart, &fair)).await;
+    assert_eq!((report.pairs, report.mirrored, report.both_up), (n, n, 0), "{report:?}");
+}
+
+#[tokio::test]
+async fn the_retrieval_eval_scores_both_arms_against_the_move() {
+    use norsty_agents::blind::Analogue;
+    use norsty_agents::functions::{RetrievalCase, retrieval};
+    // Two different charts: the runner's cache answers a repeated input from the first call.
+    let cases: Vec<RetrievalCase> = read_chart::golden()
+        .into_iter()
+        .zip([500, -500])
+        .map(|(case, moved_bp)| {
+            let mut chart = case.input;
+            chart.analogues = vec![Analogue {
+                tokens: vec!["X5>".to_owned(), "O2<".to_owned()],
+                followed_bp: Some(400),
+            }];
+            RetrievalCase { chart, moved_bp }
+        })
+        .collect();
+    let up = r#"{"direction": "up", "confidence": 0.7, "reason": "rising tops"}"#;
+    let flat = r#"{"direction": "flat", "confidence": 0.9, "reason": "no lean"}"#;
+    let down = r#"{"direction": "down", "confidence": 0.5, "reason": "a lower top"}"#;
+    // Without, with; without, with.
+    let report = retrieval(&runner(ModelClass::Smart, &[flat, up, up, down]), &cases).await;
+    assert_eq!(report.cases, 2);
+    assert_eq!(
+        (report.without.read, report.without.right, report.without.confident),
+        (2, 0, 1),
+        "{report:?}"
+    );
+    assert_eq!(
+        (report.with.right, report.with.confident, report.with.confident_right),
+        (2, 1, 1),
+        "{report:?}"
+    );
+}

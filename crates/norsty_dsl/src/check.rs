@@ -5,10 +5,11 @@
 
 use norsty_pnf::Kind;
 use norsty_pnf::patterns::Side;
+use norsty_pnf::trendlines::Trend;
 use serde::Serialize;
 
 use crate::ast::{
-    BoxSize, Boxes, Chart, Cmp, ColumnPattern, ColumnRef, Cond, Method, PatternName, Price,
+    BoxSize, Boxes, Chart, Cmp, ColumnPattern, ColumnRef, Cond, Inform, Method, PatternName, Price,
     Program, Risk, Rule, Stop, Trigger,
 };
 use crate::syntax::{Node, Sexp, Span};
@@ -48,6 +49,10 @@ impl std::fmt::Display for Diagnostic {
 
 struct Checker {
     errors: Vec<Diagnostic>,
+    /// The informing charts declared so far, for the conditions that name them.
+    informs: Vec<String>,
+    /// The benchmark declared by `(relative "SYMBOL")`, for the conditions that read it.
+    relative: Option<String>,
 }
 
 /// The parts of a list after its head, or an error at the node.
@@ -180,16 +185,46 @@ impl Checker {
         };
         let version = self.version(&args[1]);
         let chart = self.chart(&args[2]);
-        let entry = self.entry(&args[3]);
+        let informs = args[3..]
+            .iter()
+            .take_while(|a| matches!(a.head(), Some("inform" | "relative")))
+            .count();
         let (risk_at, stop_at) = (args.len() - 1, args.len() - 2);
-        let exits: Vec<Option<Rule>> = args[4..stop_at].iter().map(|e| self.exit(e)).collect();
+        let entry_at = 3 + informs;
+        if entry_at + 2 > args.len() {
+            self.expect(
+                s.span,
+                "a strategy with no entry after its informing charts",
+                "(entry long ...), then the exits, the stop and the risk",
+                "",
+            );
+            return None;
+        }
+        let mut inform: Vec<Option<Inform>> = Vec::new();
+        let mut relative_ok = true;
+        for declared in &args[3..entry_at] {
+            if declared.head() == Some("relative") {
+                relative_ok &= self.relative(declared);
+            } else {
+                inform.push(self.inform(declared));
+            }
+        }
+        let entry = self.entry(&args[entry_at]);
+        let exits: Vec<Option<Rule>> =
+            args[entry_at + 1..stop_at].iter().map(|e| self.exit(e)).collect();
+        let inform: Option<Vec<Inform>> = inform.into_iter().collect();
         let stop = self.stop(&args[stop_at]);
         let risk = self.risk(&args[risk_at]);
         let exits: Option<Vec<Rule>> = exits.into_iter().collect();
+        if !relative_ok {
+            return None;
+        }
         Some(Program {
             name: name?,
             version: version?,
             chart: chart?,
+            inform: inform?,
+            relative: self.relative.clone(),
             entry: entry?,
             exits: exits?,
             stop: stop?,
@@ -204,8 +239,70 @@ impl Checker {
         u32::try_from(v).ok()
     }
 
+    /// `(relative "SPY")`: the benchmark of the program's relative-strength chart, once.
+    fn relative(&mut self, s: &Sexp) -> bool {
+        let Some(args) = self.form(s, "relative", 1..=1) else { return false };
+        let symbol = match &args[0].node {
+            Node::Str(symbol)
+                if !symbol.is_empty()
+                    && symbol.len() <= 10
+                    && symbol.chars().all(|c| c.is_ascii_uppercase() || c == '.' || c == '-') =>
+            {
+                symbol.clone()
+            }
+            Node::Str(_) | Node::Atom(_) | Node::List(_) => {
+                self.expect(
+                    args[0].span,
+                    format!("{} where a benchmark's ticker goes", describe(&args[0])),
+                    "a quoted ticker such as \"SPY\"",
+                    "uppercase letters",
+                );
+                return false;
+            }
+        };
+        if self.relative.is_some() {
+            self.expect(s.span, "a second benchmark", "one (relative \"SYMBOL\")", "");
+            return false;
+        }
+        self.relative = Some(symbol);
+        true
+    }
+
+    fn inform(&mut self, s: &Sexp) -> Option<Inform> {
+        let args = self.form(s, "inform", 4..=4)?;
+        let name = match &args[0].node {
+            Node::Str(name) if valid_name(name) => name.clone(),
+            Node::Str(_) | Node::Atom(_) | Node::List(_) => {
+                self.expect(
+                    args[0].span,
+                    "an informing chart's name is a quoted lowercase word",
+                    "a name such as \"fine\"",
+                    "",
+                );
+                return None;
+            }
+        };
+        if self.informs.contains(&name) {
+            self.expect(
+                args[0].span,
+                format!("a second informing chart named \"{name}\""),
+                "a name not used yet",
+                "",
+            );
+            return None;
+        }
+        self.informs.push(name.clone());
+        let chart = self.drawing(&args[1..])?;
+        Some(Inform { name, chart })
+    }
+
     fn chart(&mut self, s: &Sexp) -> Option<Chart> {
         let args = self.form(s, "chart", 3..=3)?;
+        self.drawing(args)
+    }
+
+    /// A box, a reversal and a method.
+    fn drawing(&mut self, args: &[Sexp]) -> Option<Chart> {
         let box_size = self.box_size(&args[0]);
         let reversal = self.form(&args[1], "reversal", 1..=1).and_then(|a| {
             let r = self.integer(&a[0], "a reversal")?;
@@ -285,13 +382,17 @@ impl Checker {
         let trigger = self.trigger(&args[0])?;
         let fits = matches!(
             trigger,
-            Trigger::Signal { side: Side::Sell, patterns: _ } | Trigger::Column(Kind::O)
+            Trigger::Signal { side: Side::Sell, patterns: _ }
+                | Trigger::Column(Kind::O)
+                | Trigger::Target
+                | Trigger::AfterColumns(_)
+                | Trigger::LineBreak
         );
         if !fits {
             self.expect(
                 args[0].span,
                 "a long's exit on a rising trigger",
-                "(on-signal sell ...) or (on-column O)",
+                "(on-signal sell ...), (on-column O), (on-target), (after-columns N) or (on-line-break)",
                 "",
             );
             return None;
@@ -324,11 +425,21 @@ impl Checker {
                 let a = self.form(s, "on-column", 1..=1)?;
                 self.kind(&a[0]).map(Trigger::Column)
             }
+            Some("on-target") => self.form(s, "on-target", 0..=0).map(|_| Trigger::Target),
+            Some("on-line-break") => {
+                self.form(s, "on-line-break", 0..=0).map(|_| Trigger::LineBreak)
+            }
+            Some("after-columns") => {
+                let a = self.form(s, "after-columns", 1..=1)?;
+                let n = self.integer(&a[0], "a count of columns")?;
+                let n = self.within(a[0].span, "a count of columns", n, 1, 500)?;
+                u32::try_from(n).ok().map(Trigger::AfterColumns)
+            }
             _ => {
                 self.expect(
                     s.span,
                     format!("{} where a trigger goes", describe(s)),
-                    "(on-signal buy|sell (pattern ...)) or (on-column X|O)",
+                    "(on-signal buy|sell (pattern ...)), (on-column X|O), or for an exit (on-target), (after-columns N), (on-line-break)",
                     "",
                 );
                 None
@@ -407,8 +518,119 @@ impl Checker {
                 let a = self.form(s, "match", 1..=1)?;
                 self.seq(&a[0]).map(Cond::Match)
             }
+            "major" => self.form(s, head, 0..=0).map(|_| Cond::Major),
+            "fulcrum" => self.form(s, head, 0..=0).map(|_| Cond::Fulcrum),
+            "parabolic-up" => self.form(s, head, 0..=0).map(|_| Cond::ParabolicUp),
+            "squeeze" => self.form(s, head, 0..=0).map(|_| Cond::Squeeze),
+            "low-risk" => self.form(s, head, 0..=0).map(|_| Cond::LowRisk),
+            "averages-up" => {
+                let a = self.form(s, head, 2..=2)?;
+                let fast = self.integer(&a[0], "a fast average's columns");
+                let slow = self.integer(&a[1], "a slow average's columns");
+                let fast = self.within(a[0].span, "a fast average's columns", fast?, 1, 100)?;
+                let slow = self.within(a[1].span, "a slow average's columns", slow?, 2, 200)?;
+                if fast >= slow {
+                    self.expect(
+                        a[1].span,
+                        format!("a slow average of {slow} columns against a fast one of {fast}"),
+                        "more columns than the fast one",
+                        "",
+                    );
+                    return None;
+                }
+                Some(Cond::AveragesUp(u32::try_from(fast).ok()?, u32::try_from(slow).ok()?))
+            }
+            "count-cluster" => {
+                let a = self.form(s, head, 1..=1)?;
+                let pct = self.number(&a[0], "a percent")?;
+                self.within(a[0].span, "a cluster's width in percent", pct, 0.1, 20.0)
+                    .map(Cond::CountCluster)
+            }
+            "rs-buy" | "rs-sell" | "rs-rising" => {
+                self.form(s, head, 0..=0)?;
+                if self.relative.is_none() {
+                    self.expect(
+                        s.span,
+                        format!("({head}) with no benchmark"),
+                        "a benchmark declared first",
+                        "add (relative \"SPY\") after the chart",
+                    );
+                    return None;
+                }
+                Some(match head {
+                    "rs-buy" => Cond::RelativeSignal(Side::Buy),
+                    "rs-sell" => Cond::RelativeSignal(Side::Sell),
+                    _ => Cond::RelativeRising,
+                })
+            }
+            "trend-up" | "trend-down" => {
+                let a = self.form(s, head, 1..=1)?;
+                let Node::Str(name) = &a[0].node else {
+                    self.expect(
+                        a[0].span,
+                        format!("{} where a chart's name goes", describe(&a[0])),
+                        "the quoted name of an informing chart",
+                        "",
+                    );
+                    return None;
+                };
+                if !self.informs.contains(name) {
+                    let declared = if self.informs.is_empty() {
+                        "none is declared: add (inform \"NAME\" (box-pct N) (reversal N) (method close)) after the chart".to_owned()
+                    } else {
+                        format!(
+                            "declared: {}",
+                            self.informs
+                                .iter()
+                                .map(|n| format!("\"{n}\""))
+                                .collect::<Vec<_>>()
+                                .join(", ")
+                        )
+                    };
+                    self.expect(
+                        a[0].span,
+                        format!("no informing chart named \"{name}\""),
+                        "the name of an informing chart",
+                        &declared,
+                    );
+                    return None;
+                }
+                let trend = if head == "trend-up" { Trend::Bull } else { Trend::Bear };
+                Some(Cond::InformTrend(name.clone(), trend))
+            }
+            "level-held" | "line-strength" => {
+                let a = self.form(s, head, 1..=1)?;
+                let n = self.integer(&a[0], "a count")?;
+                let n = u32::try_from(self.within(a[0].span, "a count", n, 1, 100)?).ok()?;
+                Some(if head == "level-held" { Cond::LevelHeld(n) } else { Cond::LineStrength(n) })
+            }
+            "counter-hit-rate" => {
+                let a = self.form(s, head, 1..=1)?;
+                let r = self.number(&a[0], "a share")?;
+                if (0.0..=1.0).contains(&r) {
+                    Some(Cond::CounterHitRate(r))
+                } else {
+                    self.expect(a[0].span, format!("a share of {r}"), "a number from 0 to 1", "");
+                    None
+                }
+            }
+            "min-reward-risk" => {
+                let a = self.form(s, "min-reward-risk", 1..=1)?;
+                let r = self.number(&a[0], "a reward over risk")?;
+                if (0.1..=100.0).contains(&r) {
+                    Some(Cond::MinRewardRisk(r))
+                } else {
+                    self.expect(
+                        a[0].span,
+                        format!("a reward over risk of {r}"),
+                        "a number from 0.1 to 100",
+                        "",
+                    );
+                    None
+                }
+            }
             _ => {
-                self.expect(s.span, format!("{} is not a condition", describe(s)), "(and ...), (or ...), (not ...), a comparison, (above-trend-line), (below-trend-line) or (match (seq ...))", "");
+                self.expect(s.span, format!("{} is not a condition", describe(s)), "(and ...), (or ...), (not ...), a comparison, (above-trend-line), (below-trend-line), (match (seq ...)), (min-reward-risk N), (level-held N), (major), (fulcrum), (line-strength N), (counter-hit-rate X) or (parabolic-up)", "");
                 None
             }
         }
@@ -687,7 +909,7 @@ fn describe(s: &Sexp) -> String {
 
 /// Checks a read program.
 pub fn check(s: &Sexp) -> Result<Program, Vec<Diagnostic>> {
-    let mut checker = Checker { errors: Vec::new() };
+    let mut checker = Checker { errors: Vec::new(), informs: Vec::new(), relative: None };
     let program = checker.program(s);
     match program {
         Some(p) if checker.errors.is_empty() => Ok(p),

@@ -1,5 +1,6 @@
 #!/bin/sh
-# Builds Norsty and wraps it in a self-contained macOS app: target/release/Norsty.app.
+# Builds Norsty and wraps it in a self-contained macOS app: ../target/release/Norsty.app
+# (the root workspace's target, which the Terminal shares).
 # Inside, Contents/Resources holds everything the app reads at run time: bin/norsty (the
 # CLI), tickers/, skills/ and demo/ (the prepared demo store of tools/demo.sh, from
 # ../data/demo). The app needs nothing from the repository once built. It does not install
@@ -9,15 +10,14 @@ cd "$(dirname "$0")/.."
 root=$(cd .. && pwd)
 export PATH="/opt/homebrew/opt/rustup/bin:$HOME/.cargo/bin:$PATH"
 [ -f "$root/data/demo/programs.db" ] || { echo "no prepared demo: run tools/demo.sh at the repository root" >&2; exit 1; }
-(cd "$root" && cargo build -q --release -p norsty_cli)
-cargo build -q --release -p norsty-terminal
-APP="target/release/Norsty.app"
-VER=$(awk -F'"' '/^\[workspace.package\]/{w=1} w&&/^version/{print $2; exit}' Cargo.toml)
+(cd "$root" && cargo build -q --release -p norsty_cli -p norsty-terminal)
+APP="$root/target/release/Norsty.app"
+VER=$(awk -F'"' '/^\[workspace.package\]/{w=1} w&&/^version/{print $2; exit}' "$root/Cargo.toml")
 BUILD=$(cat BUILD_NUMBER 2>/dev/null || echo 1)
-rm -rf "$APP" target/release/NorstyTerminal.app
+rm -rf "$APP" "$root/target/release/NorstyTerminal.app"
 RES="$APP/Contents/Resources"
 mkdir -p "$APP/Contents/MacOS" "$RES/bin"
-cp target/release/norsty-terminal "$APP/Contents/MacOS/norsty-terminal"
+cp "$root/target/release/norsty-terminal" "$APP/Contents/MacOS/norsty-terminal"
 cp "$root/target/release/norsty" "$RES/bin/norsty"
 cp -R "$root/tickers" "$RES/"
 cp -R "$root/.claude/skills" "$RES/skills"
