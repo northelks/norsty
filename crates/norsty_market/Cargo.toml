@@ -1,0 +1,19 @@
+[package]
+name = "norsty_market"
+description = "What a market is: New York time, bars, the clock, tickers and the held-out date"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+repository.workspace = true
+homepage.workspace = true
+readme = "README.md"
+keywords = ["trading", "finance", "time", "ohlcv", "stocks"]
+categories = ["finance", "date-and-time"]
+
+[dependencies]
+jiff.workspace = true
+serde.workspace = true
+
+[lints]
+workspace = true

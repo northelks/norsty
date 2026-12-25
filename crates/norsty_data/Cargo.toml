@@ -1,0 +1,32 @@
+[package]
+name = "norsty_data"
+description = "The local market data store: Parquet and SQLite files, the downloads that fill them, the demo market"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+repository.workspace = true
+homepage.workspace = true
+readme = "README.md"
+keywords = ["parquet", "market-data", "stocks", "ohlcv", "sqlite"]
+categories = ["finance", "database-implementations"]
+
+[dependencies]
+arrow.workspace = true
+blake3.workspace = true
+parquet.workspace = true
+rayon.workspace = true
+jiff.workspace = true
+norsty_alpaca.workspace = true
+norsty_market.workspace = true
+parking_lot.workspace = true
+rand.workspace = true
+rand_chacha.workspace = true
+regex.workspace = true
+rusqlite.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

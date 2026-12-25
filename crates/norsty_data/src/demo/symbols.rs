@@ -1,0 +1,176 @@
+//! The demo's symbols: real names, made-up prices.
+
+/// One symbol of the demo: ticker, name, exchange, ETF, first price, beta to the market,
+/// sector, own volatility a day, dividend a quarter (fraction of the price).
+pub(super) struct Sym {
+    pub(super) t: &'static str,
+    pub(super) name: &'static str,
+    pub(super) ex: &'static str,
+    pub(super) etf: bool,
+    pub(super) p0: f64,
+    pub(super) beta: f64,
+    pub(super) sector: usize,
+    pub(super) vol: f64,
+    pub(super) div: f64,
+}
+
+pub(super) const SECTORS: [&str; 7] =
+    ["tech", "communication", "finance", "health", "energy", "consumer", "industry"];
+
+macro_rules! s {
+    ($t:literal, $n:literal, $ex:literal, $etf:literal, $p:literal, $b:literal, $s:literal, $v:literal, $d:literal) => {
+        Sym { t: $t, name: $n, ex: $ex, etf: $etf, p0: $p, beta: $b, sector: $s, vol: $v, div: $d }
+    };
+}
+
+/// Fifty stocks under their real names and eight ETFs (benchmarks and breadth), with
+/// made-up prices: the names make the demo read like a market, the prices are synthetic.
+pub(super) const SYMS: [Sym; 58] = [
+    s!("SPY", "SPDR S&P 500 ETF Trust", "ARCA", true, 200.0, 1.0, 9, 0.0015, 0.0045),
+    s!("QQQ", "Invesco QQQ Trust", "NASDAQ", true, 110.0, 1.15, 0, 0.002, 0.0015),
+    s!("IWM", "iShares Russell 2000 ETF", "ARCA", true, 110.0, 1.2, 9, 0.004, 0.003),
+    s!(
+        "DIA",
+        "SPDR Dow Jones Industrial Average ETF Trust",
+        "ARCA",
+        true,
+        170.0,
+        0.9,
+        9,
+        0.002,
+        0.004
+    ),
+    s!("XLK", "Technology Select Sector SPDR Fund", "ARCA", true, 42.0, 1.15, 0, 0.003, 0.002),
+    s!("XLF", "Financial Select Sector SPDR Fund", "ARCA", true, 23.0, 1.1, 2, 0.003, 0.005),
+    s!("XLE", "Energy Select Sector SPDR Fund", "ARCA", true, 60.0, 0.9, 4, 0.006, 0.008),
+    s!("XLV", "Health Care Select Sector SPDR Fund", "ARCA", true, 70.0, 0.75, 3, 0.003, 0.004),
+    s!("AAPL", "Apple Inc.", "NASDAQ", false, 26.0, 1.15, 0, 0.012, 0.0015),
+    s!("MSFT", "Microsoft Corporation", "NASDAQ", false, 54.0, 1.05, 0, 0.011, 0.002),
+    s!("NVDA", "NVIDIA Corporation", "NASDAQ", false, 8.0, 1.6, 0, 0.022, 0.0003),
+    s!("AMZN", "Amazon.com, Inc.", "NASDAQ", false, 32.0, 1.2, 5, 0.015, 0.0),
+    s!("META", "Meta Platforms, Inc.", "NASDAQ", false, 100.0, 1.25, 1, 0.017, 0.001),
+    s!("GOOGL", "Alphabet Inc.", "NASDAQ", false, 37.0, 1.1, 1, 0.013, 0.0005),
+    s!("AVGO", "Broadcom Inc.", "NASDAQ", false, 14.0, 1.3, 0, 0.016, 0.005),
+    s!("TSLA", "Tesla, Inc.", "NASDAQ", false, 15.0, 1.8, 5, 0.028, 0.0),
+    s!("AMD", "Advanced Micro Devices, Inc.", "NASDAQ", false, 2.5, 1.7, 0, 0.026, 0.0),
+    s!("ORCL", "Oracle Corporation", "NYSE", false, 36.0, 0.95, 0, 0.012, 0.004),
+    s!("CRM", "Salesforce, Inc.", "NYSE", false, 75.0, 1.2, 0, 0.016, 0.0),
+    s!("ADBE", "Adobe Inc.", "NASDAQ", false, 95.0, 1.15, 0, 0.015, 0.0),
+    s!("NFLX", "Netflix, Inc.", "NASDAQ", false, 110.0, 1.3, 1, 0.022, 0.0),
+    s!("CRWD", "CrowdStrike Holdings, Inc.", "NASDAQ", false, 40.0, 1.4, 0, 0.024, 0.0),
+    s!("INTC", "Intel Corporation", "NASDAQ", false, 34.0, 1.0, 0, 0.015, 0.008),
+    s!("CSCO", "Cisco Systems, Inc.", "NASDAQ", false, 27.0, 0.9, 0, 0.011, 0.008),
+    s!("JPM", "JPMorgan Chase & Co.", "NYSE", false, 63.0, 1.1, 2, 0.012, 0.007),
+    s!("BAC", "Bank of America Corporation", "NYSE", false, 15.0, 1.25, 2, 0.015, 0.005),
+    s!("GS", "The Goldman Sachs Group, Inc.", "NYSE", false, 170.0, 1.2, 2, 0.015, 0.005),
+    s!("V", "Visa Inc.", "NYSE", false, 75.0, 0.95, 2, 0.011, 0.0018),
+    s!("MA", "Mastercard Incorporated", "NYSE", false, 95.0, 1.0, 2, 0.012, 0.0015),
+    s!("UNH", "UnitedHealth Group Incorporated", "NYSE", false, 115.0, 0.7, 3, 0.012, 0.004),
+    s!("LLY", "Eli Lilly and Company", "NYSE", false, 75.0, 0.6, 3, 0.014, 0.006),
+    s!("JNJ", "Johnson & Johnson", "NYSE", false, 100.0, 0.55, 3, 0.009, 0.007),
+    s!("PFE", "Pfizer Inc.", "NYSE", false, 32.0, 0.6, 3, 0.012, 0.009),
+    s!("MRK", "Merck & Co., Inc.", "NYSE", false, 53.0, 0.55, 3, 0.011, 0.008),
+    s!("ABBV", "AbbVie Inc.", "NYSE", false, 57.0, 0.7, 3, 0.013, 0.01),
+    s!("XOM", "Exxon Mobil Corporation", "NYSE", false, 78.0, 0.85, 4, 0.013, 0.009),
+    s!("CVX", "Chevron Corporation", "NYSE", false, 95.0, 0.9, 4, 0.013, 0.01),
+    s!("COP", "ConocoPhillips", "NYSE", false, 40.0, 1.1, 4, 0.018, 0.006),
+    s!("WMT", "Walmart Inc.", "NYSE", false, 22.0, 0.55, 5, 0.009, 0.004),
+    s!("COST", "Costco Wholesale Corporation", "NASDAQ", false, 150.0, 0.7, 5, 0.01, 0.0015),
+    s!("PG", "The Procter & Gamble Company", "NYSE", false, 80.0, 0.45, 5, 0.008, 0.006),
+    s!("KO", "The Coca-Cola Company", "NYSE", false, 42.0, 0.5, 5, 0.008, 0.008),
+    s!("PEP", "PepsiCo, Inc.", "NASDAQ", false, 100.0, 0.5, 5, 0.008, 0.007),
+    s!("HD", "The Home Depot, Inc.", "NYSE", false, 125.0, 0.95, 5, 0.011, 0.006),
+    s!("MCD", "McDonald's Corporation", "NYSE", false, 118.0, 0.6, 5, 0.009, 0.007),
+    s!("DIS", "The Walt Disney Company", "NYSE", false, 95.0, 1.0, 1, 0.013, 0.004),
+    s!("CAT", "Caterpillar Inc.", "NYSE", false, 65.0, 1.15, 6, 0.014, 0.008),
+    s!("GE", "GE Aerospace", "NYSE", false, 30.0, 1.1, 6, 0.016, 0.003),
+    s!("BA", "The Boeing Company", "NYSE", false, 125.0, 1.25, 6, 0.017, 0.006),
+    s!("HON", "Honeywell International Inc.", "NASDAQ", false, 100.0, 0.95, 6, 0.01, 0.006),
+    s!(
+        "IBM",
+        "International Business Machines Corporation",
+        "NYSE",
+        false,
+        120.0,
+        0.9,
+        0,
+        0.011,
+        0.012
+    ),
+    s!("QCOM", "QUALCOMM Incorporated", "NASDAQ", false, 50.0, 1.25, 0, 0.017, 0.009),
+    s!("TXN", "Texas Instruments Incorporated", "NASDAQ", false, 55.0, 1.05, 0, 0.013, 0.007),
+    s!("AMAT", "Applied Materials, Inc.", "NASDAQ", false, 18.0, 1.45, 0, 0.02, 0.003),
+    s!("WFC", "Wells Fargo & Company", "NYSE", false, 48.0, 1.15, 2, 0.014, 0.007),
+    s!("MS", "Morgan Stanley", "NYSE", false, 26.0, 1.3, 2, 0.016, 0.007),
+    s!("TMO", "Thermo Fisher Scientific Inc.", "NYSE", false, 140.0, 0.85, 3, 0.012, 0.0015),
+    s!("ABT", "Abbott Laboratories", "NYSE", false, 40.0, 0.7, 3, 0.01, 0.006),
+];
+
+/// The level each series ends at: a whole series is scaled by one factor so that its last
+/// close lands here (returns, gaps and shapes stay as drawn). Round, plausible levels
+/// for the names; the prices are no quotes.
+const END_PRICE: [(&str, f64); 58] = [
+    ("SPY", 600.0),
+    ("QQQ", 520.0),
+    ("IWM", 230.0),
+    ("DIA", 440.0),
+    ("XLK", 250.0),
+    ("XLF", 52.0),
+    ("XLE", 90.0),
+    ("XLV", 145.0),
+    ("AAPL", 240.0),
+    ("MSFT", 460.0),
+    ("NVDA", 160.0),
+    ("AMZN", 215.0),
+    ("META", 650.0),
+    ("GOOGL", 210.0),
+    ("AVGO", 300.0),
+    ("TSLA", 380.0),
+    ("AMD", 170.0),
+    ("ORCL", 210.0),
+    ("CRM", 260.0),
+    ("ADBE", 420.0),
+    ("NFLX", 95.0),
+    ("CRWD", 420.0),
+    ("INTC", 30.0),
+    ("CSCO", 68.0),
+    ("JPM", 280.0),
+    ("BAC", 48.0),
+    ("GS", 640.0),
+    ("V", 340.0),
+    ("MA", 560.0),
+    ("UNH", 330.0),
+    ("LLY", 820.0),
+    ("JNJ", 170.0),
+    ("PFE", 26.0),
+    ("MRK", 92.0),
+    ("ABBV", 210.0),
+    ("XOM", 115.0),
+    ("CVX", 155.0),
+    ("COP", 98.0),
+    ("WMT", 98.0),
+    ("COST", 930.0),
+    ("PG", 160.0),
+    ("KO", 70.0),
+    ("PEP", 150.0),
+    ("HD", 390.0),
+    ("MCD", 300.0),
+    ("DIS", 115.0),
+    ("CAT", 420.0),
+    ("GE", 260.0),
+    ("BA", 210.0),
+    ("HON", 220.0),
+    ("IBM", 260.0),
+    ("QCOM", 165.0),
+    ("TXN", 190.0),
+    ("AMAT", 190.0),
+    ("WFC", 78.0),
+    ("MS", 140.0),
+    ("TMO", 520.0),
+    ("ABT", 128.0),
+];
+
+/// The level the last close of `ticker` lands on.
+pub(super) fn end_price(ticker: &str) -> Option<f64> {
+    END_PRICE.iter().find(|(t, _)| *t == ticker).map(|(_, end)| *end)
+}

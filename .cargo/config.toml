@@ -1,0 +1,5 @@
+# A compiler cache speeds rebuilds if you have one: `RUSTC_WRAPPER=sccache cargo build`.
+
+[alias]
+# The Terminal's tools (terminal/xtask).
+xtask = "run -q --release -p xtask --"

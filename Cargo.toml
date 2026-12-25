@@ -1,0 +1,135 @@
+[workspace]
+resolver = "3"
+# What needs GPUI (`crates/norsty_ui` and the Terminal in `terminal/`) is in the workspace
+# with one lock, but out of the default members, so a plain `cargo build` stays on the core.
+members = [
+  "crates/*",
+  "terminal/app", "terminal/mac", "terminal/xtask",
+]
+default-members = [
+  "crates/norsty_agents",
+  "crates/norsty_alpaca",
+  "crates/norsty_backtest",
+  "crates/norsty_cli",
+  "crates/norsty_data",
+  "crates/norsty_market",
+  "crates/norsty_proto",
+]
+
+[workspace.package]
+version = "0.1.0-mvp.13"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/northelks/norsty"
+homepage = "https://norsty.org"
+publish = false
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+missing_debug_implementations = "warn"
+
+# Deny the traps, leave style alone,
+# so clippy stays cheap enough to run in the dev loop (`tools/clippy.sh`).
+[workspace.lints.clippy]
+all = { level = "warn", priority = -2 }
+style = { level = "allow", priority = -1 }
+dbg_macro = "deny"
+todo = "deny"
+redundant_clone = "deny"
+declare_interior_mutable_const = "deny"
+disallowed_methods = "deny"
+print_stdout = "allow"
+# Tedious to fix and rarely a bug, the same choices as Zed.
+type_complexity = "allow"
+too_many_arguments = "allow"
+large_enum_variant = "allow"
+result_large_err = "allow"
+nonminimal_bool = "allow"
+# `!(a >= b)` is how NaN-safe checks are written here; Reverse keys read worse than sort_by.
+neg_cmp_op_on_partial_ord = "allow"
+unnecessary_sort_by = "allow"
+# Pedantic lints that make the compiler catch
+# broken assumptions, e.g. a new enum variant hidden behind a `_` arm.
+cast_lossless = "warn"
+doc_link_with_quotes = "warn"
+enum_glob_use = "warn"
+explicit_into_iter_loop = "warn"
+filter_map_next = "warn"
+flat_map_option = "warn"
+implicit_clone = "warn"
+inconsistent_struct_constructor = "warn"
+inefficient_to_string = "warn"
+manual_is_variant_and = "warn"
+manual_let_else = "warn"
+needless_continue = "warn"
+needless_raw_string_hashes = "warn"
+ptr_as_ptr = "warn"
+ref_option_ref = "warn"
+uninlined_format_args = "warn"
+unnecessary_wraps = "warn"
+unused_self = "warn"
+used_underscore_binding = "warn"
+match_wildcard_for_single_variants = "warn"
+needless_pass_by_ref_mut = "warn"
+unused_async = "warn"
+wildcard_enum_match_arm = "warn"
+
+[workspace.dependencies]
+anyhow = "1.0.104"
+clap = { version = "4.6.9", features = ["derive", "env"] }
+dotenvy = "0.15.7"
+futures = "0.3.34"
+jiff = { version = "1.0.2", features = ["serde"] }
+reqwest = { version = "0.13.5", default-features = false, features = ["json", "rustls-no-provider", "stream", "query", "form"] }
+# TLS on ring only (D2): no aws-lc and no cmake; every client installs the ring provider
+# first (`norsty_alpaca::tls`).
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
+secrecy = { version = "0.10.3", features = ["serde"] }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = { version = "1.0.157", features = ["float_roundtrip"] }
+thiserror = "2.0.21"
+blake3 = "1.8.7"
+arrow = { version = "60.2", default-features = false, features = ["ipc"] }
+parquet = { version = "60.2", default-features = false, features = ["arrow", "zstd", "snap"] }
+parking_lot = "0.12"
+regex = "1.12"
+sha2 = "0.10"
+rayon = "1.11"
+rand = "0.9"
+rand_chacha = "0.9"
+rusqlite = { version = "0.41", features = ["bundled"] }
+toml = "1.2"
+tokio = { version = "1.54.1", features = ["full"] }
+tracing = "0.1.44"
+
+norsty_market = { path = "crates/norsty_market" }
+norsty_proto = { path = "crates/norsty_proto" }
+norsty_data = { path = "crates/norsty_data" }
+norsty_backtest = { path = "crates/norsty_backtest" }
+norsty_alpaca = { path = "crates/norsty_alpaca" }
+norsty_agents = { path = "crates/norsty_agents" }
+norsty_ui = { path = "crates/norsty_ui" }
+
+# The Terminal. GPUI from its own repository, a release; bump both lines together, here and in
+# deny.toml if its forks change. gpui_platform picks the macOS backend; runtime_shaders: Metal
+# shaders compile at start, no Xcode Metal Toolchain needed.
+gpui = { git = "https://github.com/zed-industries/gpui", tag = "v0.3.0" }
+gpui_platform = { git = "https://github.com/zed-industries/gpui", tag = "v0.3.0", features = ["runtime_shaders", "font-kit"] }
+nt_mac = { path = "terminal/mac" }
+
+[profile.dev]
+# Line tables only: backtraces keep file and line, the target stays small (full debug
+# info of every dependency took 67 GB).
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+opt-level = 2
+debug = false
+
+[profile.release]
+lto = "thin"
+codegen-units = 4
+
+# The Terminal keeps file and line in a crash's backtrace.
+[profile.release.package.norsty-terminal]
+debug = "line-tables-only"

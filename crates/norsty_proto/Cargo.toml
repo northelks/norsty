@@ -1,0 +1,21 @@
+[package]
+name = "norsty_proto"
+description = "The typed contract between the core and its clients: requests, answers and events"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+repository.workspace = true
+homepage.workspace = true
+readme = "README.md"
+keywords = ["json-rpc", "protocol", "trading", "types", "schema"]
+categories = ["finance", "encoding"]
+
+# Serde and schemars only, so the Terminal's crates can depend on it too.
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+schemars = "1"
+
+[lints]
+workspace = true

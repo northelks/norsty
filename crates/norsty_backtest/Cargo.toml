@@ -1,0 +1,25 @@
+[package]
+name = "norsty_backtest"
+description = "Backtests of strategies in Rust on a group of stocks, with Alpaca's fees and a ledger of every variant tried"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+repository.workspace = true
+homepage.workspace = true
+readme = "README.md"
+keywords = ["backtesting", "trading", "quant", "finance", "strategy"]
+categories = ["finance", "simulation"]
+
+[dependencies]
+blake3.workspace = true
+jiff.workspace = true
+libm = "0.2"
+norsty_market.workspace = true
+norsty_proto.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

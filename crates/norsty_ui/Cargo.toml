@@ -1,0 +1,26 @@
+[package]
+name = "norsty_ui"
+description = "Norsty's graphics on GPUI: the look, components, motion, candles and the equity curve; knows no data source and no broker"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+repository.workspace = true
+homepage.workspace = true
+readme = "README.md"
+keywords = ["gpui", "ui", "charts", "candlestick", "trading"]
+categories = ["gui", "finance"]
+
+[package.metadata.docs.rs]
+# GPUI draws with Metal here: docs.rs has to build for macOS.
+default-target = "aarch64-apple-darwin"
+
+[dependencies]
+gpui.workspace = true
+jiff.workspace = true
+norsty_market.workspace = true
+serde.workspace = true
+unicode-segmentation = "1"
+
+[lints]
+workspace = true

@@ -1,0 +1,28 @@
+[package]
+name = "norsty_agents"
+description = "Agents: typed LLM functions with their golden cases, and the runtime that runs them as processes"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+repository.workspace = true
+homepage.workspace = true
+readme = "README.md"
+keywords = ["llm", "agents", "claude", "runtime", "structured-output"]
+categories = ["asynchronous", "finance"]
+
+[dependencies]
+blake3.workspace = true
+norsty_market.workspace = true
+norsty_proto.workspace = true
+parking_lot.workspace = true
+rusqlite.workspace = true
+schemars = "1"
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+
+[lints]
+workspace = true

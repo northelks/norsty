@@ -1,0 +1,40 @@
+[package]
+name = "norsty_cli"
+description = "The `norsty` binary of Norsty Terminal: data, the live feed, strategies, paper trading, agents, keys, the kill switch"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+repository.workspace = true
+homepage.workspace = true
+readme = "README.md"
+keywords = ["trading", "backtesting", "cli", "mcp", "quant"]
+categories = ["command-line-utilities", "finance"]
+
+[[bin]]
+name = "norsty"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+clap.workspace = true
+dotenvy.workspace = true
+jiff.workspace = true
+norsty_agents.workspace = true
+norsty_alpaca.workspace = true
+norsty_backtest.workspace = true
+norsty_market.workspace = true
+norsty_data.workspace = true
+norsty_proto.workspace = true
+reqwest = { workspace = true, features = ["blocking"] }
+secrecy.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+schemars = "1"
+parking_lot.workspace = true
+# test-util: the paused clock of a run on history at full speed.
+tokio = { workspace = true, features = ["test-util"] }
+toml.workspace = true
+
+[lints]
+workspace = true

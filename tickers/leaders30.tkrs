@@ -1,0 +1,8 @@
+# Thirty leaders of every sector: tech, communication, finance, health, energy,
+# consumer, industry.
+include "tech_leaders"
+JPM, V, MA
+UNH, LLY, JNJ
+XOM, CVX
+HD, COST, WMT, PG, KO, PEP
+CAT, GE, BA
